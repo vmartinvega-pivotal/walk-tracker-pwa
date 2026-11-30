@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'><rect width='180' height='180' rx='36' fill='%2315803d'/><text x='90' y='122' font-size='98' text-anchor='middle' fill='white'>🥾</text></svg>" />
+  <title>Walk Tracker PWA</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; user-select: none; }
+    input, textarea, select { user-select: auto; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #0f172a; }
+    .pill-active { background-color: #0f172a !important; color: #fff !important; border-color: #0f172a !important; }
+    #liveMap, #previewMap { z-index: 10; }
+  </style>
+</head>
+<body class="min-h-screen pb-24">
+
+  <!-- CABECERA SUPERIOR -->
+  <header class="sticky top-0 z-30 bg-white border-b-2 border-slate-200 px-3 py-2.5 shadow-sm">
+    <div class="max-w-md mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="text-xl">🥾</span>
+        <div>
+          <div class="text-sm font-black leading-none text-slate-900">Walk Tracker</div>
+          <div id="headerGpsStatus" class="text-[10px] font-bold text-slate-500 mt-0.5">GPS en espera</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <span id="wakeLockBadge" class="hidden px-2 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-[10px] font-bold">
+          ☀️ Pantalla activa
+        </span>
+        <button onclick="flushOfflineQueue()" id="syncBadge" class="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-800 text-[10px] font-bold">
+          <span id="syncDot" class="w-2 h-2 rounded-full bg-emerald-600"></span>
+          <span id="syncText">Online</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-md mx-auto">
+
+    <!-- VISTA 1: EN RUTA (GRABACIÓN Y MODO GUÍA) -->
+    <section id="view-track" class="p-3.5 space-y-3.5">
+
+      <!-- ESTADO INACTIVO: PREPARAR NUEVA RUTA O REPETIR UNA EXISTENTE -->
+      <div id="idleSetupCard" class="bg-white p-4 rounded-2xl border-2 border-slate-200 shadow-sm space-y-3.5">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-black text-slate-900">Nueva Caminata</h2>
+            <p class="text-[11px] text-slate-500">Graba tu recorrido GPS paso a paso o sigue una ruta guardada</p>
+          </div>
+          <span class="text-2xl">🧭</span>
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">Nombre de la ruta (opcional)</label>
+          <input id="routeNameInput" type="text" placeholder="Ej. Paseo Bosque Metropolitano"
+            class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-300 text-sm font-bold bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-900" />
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">¿Repetir / seguir una ruta guardada?</label>
+          <select id="guideRouteSelect" onchange="onGuideRouteChange()"
+            class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-300 font-bold text-xs bg-white">
+            <option value="">— Ruta libre (sin guía previa) —</option>
+          </select>
+          <div id="guidePreviewBox" class="hidden mt-2 bg-sky-50 border border-sky-200 rounded-xl p-2.5 text-xs font-bold text-sky-900"></div>
+        </div>
+
+        <button onclick="startRoute()" class="w-full py-4 rounded-2xl bg-emerald-700 text-white font-black text-base tracking-wide shadow-md active:scale-[0.99]">
+          ▶ INICIAR CAMINATA GPS
+        </button>
+      </div>
+
+      <!-- PANEL DE GRABACIÓN ACTIVA -->
+      <div id="activeTrackCard" class="hidden space-y-3">
+        <!-- Banner estado ruta -->
+        <div class="bg-slate-900 text-white px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2">
+          <div class="truncate">
+            <div class="flex items-center gap-1.5">
+              <span id="recStatusBadge" class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-600 text-white">Grabando</span>
+              <span id="recPointsBadge" class="text-[10px] font-bold text-slate-300">0 pts GPS</span>
+            </div>
+            <div id="activeRouteNameLabel" class="text-sm font-black truncate mt-0.5">Caminata</div>
+          </div>
+          <div class="text-right shrink-0">
+            <div class="text-[9px] uppercase text-slate-400 font-bold">Precisión</div>
+            <div id="gpsAccuracyLabel" class="text-xs font-black text-amber-300">— m</div>
+          </div>
+        </div>
+
+        <!-- MÉTRICAS PRINCIPALES: METROS Y TIEMPO -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="bg-white p-3.5 rounded-2xl border-2 border-slate-200 text-center shadow-sm">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Distancia</div>
+            <div id="liveDistanceMain" class="text-3xl font-black text-slate-900 mt-0.5">0 m</div>
+            <div id="liveDistanceSub" class="text-[11px] font-bold text-emerald-700 mt-0.5">0.00 km</div>
+          </div>
+          <div class="bg-white p-3.5 rounded-2xl border-2 border-slate-200 text-center shadow-sm">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Tiempo</div>
+            <div id="liveTimerMain" class="text-3xl font-black text-slate-900 mt-0.5 font-mono">00:00</div>
+            <div id="livePaceSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Ritmo: — min/km</div>
+          </div>
+        </div>
+
+        <!-- PANEL MODO GUÍA (SOLO SI REPITES UNA RUTA) -->
+        <div id="activeGuideBanner" class="hidden bg-sky-900 text-white p-3 rounded-2xl space-y-1.5 shadow-sm">
+          <div class="flex justify-between items-center text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
+            <span>🧭 Siguiendo ruta guardada</span>
+            <span id="guideTargetDist">Objetivo: —</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="bg-sky-950/70 px-2.5 py-1.5 rounded-xl">
+              <span class="text-[10px] text-sky-300 block">Distancia restante</span>
+              <strong id="guideRemainingDist" class="text-sm font-black">— m</strong>
+            </div>
+            <div class="bg-sky-950/70 px-2.5 py-1.5 rounded-xl">
+              <span class="text-[10px] text-sky-300 block">Desvío del trazado</span>
+              <strong id="guideOffTrackDist" class="text-sm font-black">— m</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- MAPA EN VIVO -->
+        <div class="bg-white p-2 rounded-2xl border-2 border-slate-200 shadow-sm">
+          <div id="liveMap" class="w-full h-56 rounded-xl bg-slate-100"></div>
+          <div class="flex items-center justify-between px-1 pt-2 text-[10px] font-bold text-slate-500">
+            <div class="flex items-center gap-3">
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span> Tu recorrido</span>
+              <span id="legendGuideItem" class="hidden flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-sky-600 inline-block"></span> Ruta guía</span>
+            </div>
+            <button onclick="centerLiveMap()" class="text-slate-800 font-black underline">Centrar GPS</button>
+          </div>
+        </div>
+
+        <!-- MARCAR WAYPOINT RÁPIDO -->
+        <div class="bg-white p-2.5 rounded-2xl border-2 border-slate-200 flex items-center gap-2">
+          <input id="waypointInput" type="text" placeholder="Nota o punto de interés (opcional)..."
+            class="flex-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-xs font-bold" />
+          <button onclick="addManualWaypoint()" class="px-3 py-2 rounded-xl bg-slate-900 text-white font-black text-xs shrink-0">
+            📍 Hito
+          </button>
+        </div>
+
+        <!-- CONTROLES GRANDES ONE-HANDED -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <button onclick="togglePauseRoute()" id="pauseBtn" class="py-4 rounded-2xl bg-amber-500 text-slate-950 font-black text-sm shadow-md active:scale-[0.99]">
+            ⏸ PAUSAR
+          </button>
+          <button onclick="finishActiveRoute()" class="py-4 rounded-2xl bg-red-600 text-white font-black text-sm shadow-md active:scale-[0.99]">
+            🏁 FINALIZAR
+          </button>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- VISTA 2: ESTADÍSTICAS -->
+    <section id="view-stats" class="hidden p-3.5 space-y-3.5">
+      <div class="flex items-center justify-between px-1">
+        <span class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Resumen Acumulado</span>
+        <span id="statsRoutesCountBadge" class="text-[11px] font-black px-2 py-0.5 rounded bg-slate-200 text-slate-800">0 rutas</span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="bg-slate-900 text-white p-3.5 rounded-2xl text-center shadow-sm">
+          <div class="text-[10px] font-extrabold uppercase text-emerald-400">Distancia Total</div>
+          <div id="statTotalKm" class="text-2xl font-black mt-0.5">0.0 km</div>
+          <div id="statTotalMeters" class="text-[10px] font-bold text-slate-400">0 metros</div>
+        </div>
+        <div class="bg-white p-3.5 rounded-2xl border-2 border-slate-200 text-center">
+          <div class="text-[10px] font-extrabold uppercase text-slate-500">Tiempo Total</div>
+          <div id="statTotalTime" class="text-2xl font-black text-slate-900 mt-0.5">0h 00m</div>
+          <div id="statAvgSpeed" class="text-[10px] font-bold text-slate-500">Media: 0.0 km/h</div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="bg-white p-3 rounded-2xl border-2 border-slate-200 text-center">
+          <div class="text-[10px] font-extrabold uppercase text-slate-500">Ruta Más Larga</div>
+          <div id="statLongestDist" class="text-xl font-black text-emerald-700 mt-0.5">0 m</div>
+          <div id="statLongestName" class="text-[10px] font-bold text-slate-400 truncate">—</div>
+        </div>
+        <div class="bg-white p-3 rounded-2xl border-2 border-slate-200 text-center">
+          <div class="text-[10px] font-extrabold uppercase text-slate-500">Mayor Duración</div>
+          <div id="statLongestTime" class="text-xl font-black text-slate-900 mt-0.5">00:00</div>
+          <div id="statLongestDurationSub" class="text-[10px] font-bold text-slate-400">Récord de tiempo</div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border-2 border-slate-200 overflow-hidden shadow-sm">
+        <div class="px-3.5 py-2.5 bg-slate-100 border-b border-slate-200">
+          <span class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Últimas Caminatas</span>
+        </div>
+        <div id="statsRecentList" class="divide-y divide-slate-100 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- VISTA 3: MIS RUTAS GUARDADAS -->
+    <section id="view-routes" class="hidden p-3.5 space-y-3.5">
+      <div class="flex items-center justify-between px-1">
+        <span class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Historial de Rutas</span>
+        <span id="routesTotalBadge" class="text-[11px] font-black px-2 py-0.5 rounded bg-slate-200 text-slate-800">0</span>
+      </div>
+
+      <div id="routesList" class="space-y-2.5"></div>
+    </section>
+
+  </main>
+
+  <!-- MODAL DETALLE DE RUTA + GOOGLE MAPS + GPX + REPETIR -->
+  <div id="routeDetailModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end justify-center overflow-y-auto">
+    <div class="bg-white w-full max-w-md rounded-t-3xl p-4 pb-7 space-y-3 shadow-2xl border-t-2 border-slate-200 max-h-[92vh] overflow-y-auto">
+      <div class="flex justify-between items-start gap-2">
+        <div>
+          <span id="modalRouteDate" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Fecha</span>
+          <h3 id="modalRouteTitle" class="text-lg font-black text-slate-900 leading-tight">Ruta</h3>
+        </div>
+        <button onclick="closeRouteModal()" class="w-8 h-8 rounded-full bg-slate-100 font-black text-slate-600 shrink-0">✕</button>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="bg-slate-50 p-2 rounded-xl border border-slate-200">
+          <div class="text-[9px] font-extrabold uppercase text-slate-500">Metros</div>
+          <div id="modalRouteDist" class="text-base font-black text-slate-900">0 m</div>
+        </div>
+        <div class="bg-slate-50 p-2 rounded-xl border border-slate-200">
+          <div class="text-[9px] font-extrabold uppercase text-slate-500">Tiempo</div>
+          <div id="modalRouteTime" class="text-base font-black text-slate-900">00:00</div>
+        </div>
+        <div class="bg-slate-50 p-2 rounded-xl border border-slate-200">
+          <div class="text-[9px] font-extrabold uppercase text-slate-500">Velocidad</div>
+          <div id="modalRouteSpeed" class="text-base font-black text-emerald-700">0 km/h</div>
+        </div>
+      </div>
+
+      <div class="bg-white p-1.5 rounded-2xl border-2 border-slate-200">
+        <div id="previewMap" class="w-full h-56 rounded-xl bg-slate-100"></div>
+      </div>
+
+      <!-- ACCIONES: REPETIR RUTA + VER EN GOOGLE MAPS + DESCARGAR GPX -->
+      <div class="space-y-2">
+        <button onclick="repeatSelectedRoute()" class="w-full py-3.5 rounded-2xl bg-emerald-700 text-white font-black text-sm shadow-md active:scale-[0.99]">
+          🧭 Repetir / Seguir esta Ruta Hoy
+        </button>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="openInGoogleMaps()" class="py-3 rounded-xl bg-slate-900 text-white font-black text-xs flex items-center justify-center gap-1.5">
+            <span>🗺️</span>
+            <span>Ver en Google Maps</span>
+          </button>
+          <a id="downloadGpxLink" href="#" download class="py-3 rounded-xl bg-slate-100 border-2 border-slate-300 text-slate-900 font-black text-xs flex items-center justify-center gap-1.5">
+            <span>📥</span>
+            <span>Descargar GPX</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BARRA DE NAVEGACIÓN INFERIOR -->
+  <nav class="fixed bottom-0 inset-x-0 bg-white border-t-2 border-slate-200 z-30">
+    <div class="max-w-md mx-auto grid grid-cols-3">
+      <button onclick="switchTab('track')" id="tab-track" class="py-2.5 flex flex-col items-center text-slate-900 font-black border-t-4 border-slate-900">
+        <span class="text-base">🥾</span>
+        <span class="text-[11px]">En Ruta</span>
+      </button>
+      <button onclick="switchTab('stats')" id="tab-stats" class="py-2.5 flex flex-col items-center text-slate-400 font-bold border-t-4 border-transparent">
+        <span class="text-base">📊</span>
+        <span class="text-[11px]">Estadísticas</span>
+      </button>
+      <button onclick="switchTab('routes')" id="tab-routes" class="py-2.5 flex flex-col items-center text-slate-400 font-bold border-t-4 border-transparent">
+        <span class="text-base">🗺️</span>
+        <span class="text-[11px]">Mis Rutas</span>
+      </button>
+    </div>
+  </nav>
+
+  <script>
+    let state = {
+      routes: [],
+      activeRoute: null,
+      status: 'idle', // idle | recording | paused
+      points: [],
+      pendingBatch: [],
+      guidePoints: [],
+      distanceM: 0,
+      durationSec: 0,
+      watchId: null,
+      timerInterval: null,
+      syncInterval: null,
+      wakeLock: null,
+      liveMap: null,
+      livePolyline: null,
+      guidePolyline: null,
+      currentMarker: null,
+      previewMap: null,
+      modalRouteData: null
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+
+    function uuid() {
+      return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+        const r = Math.random() * 16 | 0;
+        return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+      });
+    }
+
+    function haversineMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = deg => deg * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 +
+                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function formatDuration(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const hrs = Math.floor(s / 3600);
+      const mins = Math.floor((s % 3600) / 60);
+      const rem = s % 60;
+      if (hrs > 0) {
+        return `${hrs}:${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+      }
+      return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+    }
+
+    function formatDistance(m) {
+      if (m >= 1000) return `${(m / 1000).toFixed(2)} km`;
+      return `${Math.round(m)} m`;
+    }
+
+    function formatPace(distanceM, durationSec) {
+      if (distanceM < 30 || durationSec < 5) return '— min/km';
+      const minPerKm = (durationSec / 60) / (distanceM / 1000);
+      if (minPerKm > 60) return '— min/km';
+      const mins = Math.floor(minPerKm);
+      const secs = Math.round((minPerKm - mins) * 60);
+      return `${mins}:${String(secs).padStart(2, '0')} min/km`;
+    }
+
+    function getOfflineQueue() {
+      return JSON.parse(localStorage.getItem('walk_offline_queue') || '[]');
+    }
+
+    function saveOfflineQueue(q) {
+      localStorage.setItem('walk_offline_queue', JSON.stringify(q));
+      updateSyncBadge();
+    }
+
+    function updateSyncBadge() {
+      const q = getOfflineQueue();
+      const badge = document.getElementById('syncBadge');
+      const dot = document.getElementById('syncDot');
+      const text = document.getElementById('syncText');
+      if (q.length > 0) {
+        badge.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-800 text-[10px] font-bold';
+        dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+        text.textContent = `Cola (${q.length})`;
+      } else {
+        badge.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-800 text-[10px] font-bold';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-600';
+        text.textContent = 'Online';
+      }
+    }
+
+    async function flushOfflineQueue() {
+      const q = getOfflineQueue();
+      if (q.length === 0) return;
+      const remaining = [];
+      for (const item of q) {
+        try {
+          const res = await fetch(item.url, {
+            method: item.method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(item.body)
+          });
+          if (!res.ok) remaining.push(item);
+        } catch (e) {
+          remaining.push(item);
+        }
+      }
+      saveOfflineQueue(remaining);
+    }
+
+    async function requestWakeLock() {
+      if ('wakeLock' in navigator) {
+        try {
+          state.wakeLock = await navigator.wakeLock.request('screen');
+          document.getElementById('wakeLockBadge').classList.remove('hidden');
+          state.wakeLock.addEventListener('release', () => {
+            document.getElementById('wakeLockBadge').classList.add('hidden');
+          });
+        } catch (e) {}
+      }
+    }
+
+    function releaseWakeLock() {
+      if (state.wakeLock) {
+        state.wakeLock.release().catch(() => {});
+        state.wakeLock = null;
+      }
+      document.getElementById('wakeLockBadge').classList.add('hidden');
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.status === 'recording') {
+        requestWakeLock();
+      }
+    });
+
+    function initLiveMap() {
+      if (state.liveMap) return;
+      state.liveMap = L.map('liveMap', { zoomControl: false }).setView([40.4168, -3.7038], 15);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OSM'
+      }).addTo(state.liveMap);
+
+      state.guidePolyline = L.polyline([], { color: '#0284c7', weight: 5, opacity: 0.75, dashArray: '8, 6' }).addTo(state.liveMap);
+      state.livePolyline = L.polyline([], { color: '#15803d', weight: 5 }).addTo(state.liveMap);
+    }
+
+    function centerLiveMap() {
+      if (!state.liveMap) return;
+      if (state.points.length > 0) {
+        const last = state.points[state.points.length - 1];
+        state.liveMap.setView([last.lat, last.lon], 17);
+      } else if (state.guidePoints.length > 0) {
+        state.liveMap.fitBounds(state.guidePolyline.getBounds(), { padding: [20, 20] });
+      }
+    }
+
+    async function loadRoutesForSelect() {
+      try {
+        const res = await fetch('/api/routes');
+        state.routes = await res.json();
+        const completed = state.routes.filter(r => r.status === 'completed');
+        const sel = document.getElementById('guideRouteSelect');
+        sel.innerHTML = `<option value="">— Ruta libre (sin guía previa) —</option>` +
+          completed.map(r => `<option value="${r.id}">${r.name} (${formatDistance(r.distance_m)} · ${formatDuration(r.duration_sec)})</option>`).join('');
+      } catch (e) {}
+    }
+
+    function onGuideRouteChange() {
+      const id = document.getElementById('guideRouteSelect').value;
+      const box = document.getElementById('guidePreviewBox');
+      if (!id) {
+        box.classList.add('hidden');
+        return;
+      }
+      const r = state.routes.find(item => item.id === Number(id));
+      if (r) {
+        box.classList.remove('hidden');
+        box.innerHTML = `Ruta objetivo: <strong>${formatDistance(r.distance_m)}</strong> en <strong>${formatDuration(r.duration_sec)}</strong> (${r.avg_speed_kmh} km/h)`;
+      }
+    }
+
+    async function startRoute() {
+      if (!navigator.geolocation) {
+        alert('Tu navegador no soporta GPS o requiere HTTPS.');
+        return;
+      }
+
+      const nameVal = document.getElementById('routeNameInput').value.trim();
+      const guideIdVal = document.getElementById('guideRouteSelect').value;
+      const parentRouteId = guideIdVal ? Number(guideIdVal) : null;
+
+      let created = null;
+      try {
+        const res = await fetch('/api/routes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: nameVal || null, parent_route_id: parentRouteId })
+        });
+        created = await res.json();
+      } catch (e) {
+        alert('No se pudo conectar con el servidor para crear la ruta.');
+        return;
+      }
+
+      state.activeRoute = created;
+      state.status = 'recording';
+      state.points = [];
+      state.pendingBatch = [];
+      state.guidePoints = [];
+      state.distanceM = 0;
+      state.durationSec = 0;
+
+      if (parentRouteId) {
+        try {
+          const gRes = await fetch(`/api/routes/${parentRouteId}`);
+          const gData = await gRes.json();
+          state.guidePoints = gData.points || [];
+        } catch (e) {}
+      }
+
+      showActiveTrackingUi();
+      startSensors();
+    }
+
+    function showActiveTrackingUi() {
+      document.getElementById('idleSetupCard').classList.add('hidden');
+      document.getElementById('activeTrackCard').classList.remove('hidden');
+      document.getElementById('activeRouteNameLabel').textContent = state.activeRoute.name;
+
+      initLiveMap();
+      setTimeout(() => {
+        state.liveMap.invalidateSize();
+        state.livePolyline.setLatLngs(state.points.map(p => [p.lat, p.lon]));
+        if (state.guidePoints.length > 0) {
+          state.guidePolyline.setLatLngs(state.guidePoints.map(p => [p.lat, p.lon]));
+          document.getElementById('activeGuideBanner').classList.remove('hidden');
+          document.getElementById('legendGuideItem').classList.remove('hidden');
+          const parentMeta = state.routes.find(r => r.id === state.activeRoute.parent_route_id);
+          document.getElementById('guideTargetDist').textContent = parentMeta ? `Objetivo: ${formatDistance(parentMeta.distance_m)}` : '';
+          state.liveMap.fitBounds(state.guidePolyline.getBounds(), { padding: [20, 20] });
+        } else {
+          state.guidePolyline.setLatLngs([]);
+          document.getElementById('activeGuideBanner').classList.add('hidden');
+          document.getElementById('legendGuideItem').classList.add('hidden');
+        }
+      }, 150);
+
+      updateLiveMetricsUi();
+    }
+
+    function startSensors() {
+      requestWakeLock();
+
+      if (state.timerInterval) clearInterval(state.timerInterval);
+      state.timerInterval = setInterval(() => {
+        if (state.status === 'recording') {
+          state.durationSec += 1;
+          updateLiveMetricsUi();
+        }
+      }, 1000);
+
+      if (state.syncInterval) clearInterval(state.syncInterval);
+      state.syncInterval = setInterval(() => {
+        sendPendingPointsBatch();
+      }, 8000);
+
+      if (state.watchId !== null) navigator.geolocation.clearWatch(state.watchId);
+      document.getElementById('headerGpsStatus').textContent = 'Buscando satélites GPS...';
+
+      state.watchId = navigator.geolocation.watchPosition(
+        onGpsPosition,
+        err => {
+          document.getElementById('headerGpsStatus').textContent = '⚠️ Error señal GPS (revisa HTTPS/permisos)';
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    }
+
+    function onGpsPosition(pos) {
+      const { latitude, longitude, altitude, accuracy, speed } = pos.coords;
+      const acc = Math.round(accuracy || 999);
+      document.getElementById('gpsAccuracyLabel').textContent = `±${acc} m`;
+      document.getElementById('headerGpsStatus').textContent = `GPS activo (±${acc}m)`;
+
+      if (state.status !== 'recording') return;
+      if (acc > 35) return; // Descartar rebotes muy imprecisos
+
+      if (state.points.length > 0) {
+        const prev = state.points[state.points.length - 1];
+        const stepM = haversineMeters(prev.lat, prev.lon, latitude, longitude);
+        if (stepM < 3.5) return; // Filtrar micro-oscilaciones estando quieto
+        state.distanceM += stepM;
+      }
+
+      const pt = {
+        client_uuid: uuid(),
+        seq: state.points.length + 1,
+        lat: latitude,
+        lon: longitude,
+        altitude_m: altitude !== null ? Math.round(altitude * 10) / 10 : null,
+        accuracy_m: acc,
+        speed_ms: speed !== null ? Math.round(speed * 100) / 100 : null,
+        label: null,
+        recorded_at: new Date().toISOString()
+      };
+
+      state.points.push(pt);
+      state.pendingBatch.push(pt);
+
+      if (state.liveMap) {
+        state.livePolyline.addLatLng([latitude, longitude]);
+        if (!state.currentMarker) {
+          state.currentMarker = L.circleMarker([latitude, longitude], {
+            radius: 7,
+            color: '#ffffff',
+            weight: 2,
+            fillColor: '#15803d',
+            fillOpacity: 1
+          }).addTo(state.liveMap);
+        } else {
+          state.currentMarker.setLatLng([latitude, longitude]);
+        }
+        state.liveMap.panTo([latitude, longitude]);
+      }
+
+      updateLiveMetricsUi();
+      if (state.pendingBatch.length >= 5) {
+        sendPendingPointsBatch();
+      }
+    }
+
+    async function sendPendingPointsBatch() {
+      if (!state.activeRoute || state.pendingBatch.length === 0) return;
+      const batch = state.pendingBatch.splice(0, state.pendingBatch.length);
+      const url = `/api/routes/${state.activeRoute.id}/points`;
+      const body = {
+        points: batch,
+        duration_sec: state.durationSec,
+        distance_m: state.distanceM
+      };
+
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        if (!res.ok) throw new Error('HTTP');
+      } catch (e) {
+        const q = getOfflineQueue();
+        q.push({ url, method: 'POST', body });
+        saveOfflineQueue(q);
+      }
+    }
+
+    function addManualWaypoint() {
+      if (state.points.length === 0) {
+        alert('Espera a tener al menos un punto GPS fijado para marcar un hito.');
+        return;
+      }
+      const input = document.getElementById('waypointInput');
+      const label = input.value.trim() || `Hito #${state.points.length}`;
+      const last = state.points[state.points.length - 1];
+
+      const wpPt = {
+        client_uuid: uuid(),
+        seq: state.points.length + 1,
+        lat: last.lat,
+        lon: last.lon,
+        altitude_m: last.altitude_m,
+        accuracy_m: last.accuracy_m,
+        speed_ms: 0,
+        label,
+        recorded_at: new Date().toISOString()
+      };
+
+      state.points.push(wpPt);
+      state.pendingBatch.push(wpPt);
+      if (state.liveMap) {
+        L.marker([wpPt.lat, wpPt.lon]).addTo(state.liveMap).bindPopup(label).openPopup();
+      }
+      input.value = '';
+      sendPendingPointsBatch();
+    }
+
+    function updateLiveMetricsUi() {
+      document.getElementById('liveDistanceMain').textContent = `${Math.round(state.distanceM)} m`;
+      document.getElementById('liveDistanceSub').textContent = `${(state.distanceM / 1000).toFixed(2)} km`;
+      document.getElementById('liveTimerMain').textContent = formatDuration(state.durationSec);
+      document.getElementById('livePaceSub').textContent = `Ritmo: ${formatPace(state.distanceM, state.durationSec)}`;
+      document.getElementById('recPointsBadge').textContent = `${state.points.length} pts GPS`;
+
+      if (state.guidePoints.length > 0 && state.points.length > 0) {
+        const curr = state.points[state.points.length - 1];
+        const endPt = state.guidePoints[state.guidePoints.length - 1];
+        const remM = haversineMeters(curr.lat, curr.lon, endPt.lat, endPt.lon);
+
+        let minOffTrack = Infinity;
+        for (const gp of state.guidePoints) {
+          const d = haversineMeters(curr.lat, curr.lon, gp.lat, gp.lon);
+          if (d < minOffTrack) minOffTrack = d;
+        }
+        document.getElementById('guideRemainingDist').textContent = formatDistance(remM);
+        document.getElementById('guideOffTrackDist').textContent = `${Math.round(minOffTrack)} m`;
+      }
+    }
+
+    function togglePauseRoute() {
+      const btn = document.getElementById('pauseBtn');
+      const badge = document.getElementById('recStatusBadge');
+      if (state.status === 'recording') {
+        state.status = 'paused';
+        btn.textContent = '▶ REANUDAR';
+        btn.className = 'py-4 rounded-2xl bg-emerald-700 text-white font-black text-sm shadow-md active:scale-[0.99]';
+        badge.textContent = 'En pausa';
+        badge.className = 'text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500 text-slate-950';
+        sendPendingPointsBatch();
+      } else {
+        state.status = 'recording';
+        btn.textContent = '⏸ PAUSAR';
+        btn.className = 'py-4 rounded-2xl bg-amber-500 text-slate-950 font-black text-sm shadow-md active:scale-[0.99]';
+        badge.textContent = 'Grabando';
+        badge.className = 'text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-600 text-white';
+        requestWakeLock();
+      }
+    }
+
+    async function finishActiveRoute() {
+      if (!state.activeRoute) return;
+      if (!confirm('¿Finalizar y guardar esta caminata?')) return;
+
+      state.status = 'idle';
+      if (state.watchId !== null) navigator.geolocation.clearWatch(state.watchId);
+      if (state.timerInterval) clearInterval(state.timerInterval);
+      if (state.syncInterval) clearInterval(state.syncInterval);
+      releaseWakeLock();
+
+      await sendPendingPointsBatch();
+      await flushOfflineQueue();
+
+      const finishedId = state.activeRoute.id;
+      try {
+        await fetch(`/api/routes/${finishedId}/finish`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ duration_sec: state.durationSec })
+        });
+      } catch (e) {}
+
+      state.activeRoute = null;
+      document.getElementById('activeTrackCard').classList.add('hidden');
+      document.getElementById('idleSetupCard').classList.remove('hidden');
+      document.getElementById('routeNameInput').value = '';
+      document.getElementById('headerGpsStatus').textContent = 'GPS en espera';
+
+      await loadRoutesForSelect();
+      switchTab('routes');
+      openRouteDetailModal(finishedId);
+    }
+
+    async function renderStats() {
+      try {
+        const res = await fetch('/api/stats/summary');
+        const data = await res.json();
+        document.getElementById('statsRoutesCountBadge').textContent = `${data.total_routes} rutas`;
+        document.getElementById('statTotalKm').textContent = `${(data.total_distance_m / 1000).toFixed(2)} km`;
+        document.getElementById('statTotalMeters').textContent = `${Math.round(data.total_distance_m)} metros`;
+
+        const hrs = Math.floor(data.total_duration_sec / 3600);
+        const mins = Math.floor((data.total_duration_sec % 3600) / 60);
+        document.getElementById('statTotalTime').textContent = `${hrs}h ${String(mins).padStart(2, '0')}m`;
+        document.getElementById('statAvgSpeed').textContent = `Media: ${data.avg_speed_kmh} km/h`;
+
+        document.getElementById('statLongestDist').textContent = formatDistance(data.longest_distance_m);
+        document.getElementById('statLongestName').textContent = data.longest_route_name || '—';
+        document.getElementById('statLongestTime').textContent = formatDuration(data.longest_duration_sec);
+
+        const list = document.getElementById('statsRecentList');
+        if (data.recent_routes.length === 0) {
+          list.innerHTML = `<div class="p-4 text-center text-slate-400 font-semibold">Aún no hay rutas registradas.</div>`;
+        } else {
+          list.innerHTML = data.recent_routes.map(r => `
+            <div onclick="openRouteDetailModal(${r.id})" class="px-3.5 py-2.5 flex items-center justify-between active:bg-slate-50 cursor-pointer">
+              <div class="truncate pr-2">
+                <div class="font-black text-slate-900 truncate">${r.name}</div>
+                <div class="text-[10px] text-slate-400">${r.started_at.slice(0, 10)} · ${r.avg_speed_kmh} km/h</div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="font-black text-emerald-700">${formatDistance(r.distance_m)}</div>
+                <div class="text-[10px] font-bold text-slate-500">${formatDuration(r.duration_sec)}</div>
+              </div>
+            </div>
+          `).join('');
+        }
+      } catch (e) {}
+    }
+
+    async function renderRoutesList() {
+      const list = document.getElementById('routesList');
+      try {
+        const res = await fetch('/api/routes');
+        state.routes = await res.json();
+        document.getElementById('routesTotalBadge').textContent = `${state.routes.length}`;
+
+        if (state.routes.length === 0) {
+          list.innerHTML = `<div class="bg-white p-5 rounded-2xl border-2 border-slate-200 text-center text-xs text-slate-400 font-semibold">No tienes rutas guardadas todavía.</div>`;
+          return;
+        }
+
+        list.innerHTML = state.routes.map(r => `
+          <div class="bg-white p-3.5 rounded-2xl border-2 border-slate-200 shadow-sm space-y-2.5">
+            <div class="flex justify-between items-start gap-2">
+              <div onclick="openRouteDetailModal(${r.id})" class="flex-1 cursor-pointer">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="font-black text-sm text-slate-900">${r.name}</span>
+                  <span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded ${r.status === 'completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                    ${r.status === 'completed' ? 'Completada' : 'En curso'}
+                  </span>
+                </div>
+                <div class="text-xs text-slate-500 mt-1">
+                  ${r.started_at.slice(0, 10)} · <strong>${formatDistance(r.distance_m)}</strong> · <strong>${formatDuration(r.duration_sec)}</strong> (${r.avg_speed_kmh} km/h)
+                </div>
+              </div>
+              <button onclick="deleteRouteItem(${r.id}, '${r.name.replace(/'/g, "\'")}')" class="px-2 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200 font-black text-xs">
+                ✕
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
+              <button onclick="openRouteDetailModal(${r.id})" class="py-2 rounded-xl bg-slate-900 text-white font-black text-xs">
+                🗺️ Mapa y Google Maps
+              </button>
+              <button onclick="quickRepeatRoute(${r.id})" class="py-2 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 font-black text-xs">
+                🧭 Repetir Ruta
+              </button>
+            </div>
+          </div>
+        `).join('');
+      } catch (e) {}
+    }
+
+    async function deleteRouteItem(routeId, name) {
+      if (!confirm(`¿Eliminar la ruta "${name}"?`)) return;
+      await fetch(`/api/routes/${routeId}`, { method: 'DELETE' });
+      renderRoutesList();
+      loadRoutesForSelect();
+    }
+
+    function quickRepeatRoute(routeId) {
+      switchTab('track');
+      document.getElementById('guideRouteSelect').value = String(routeId);
+      onGuideRouteChange();
+    }
+
+    async function openRouteDetailModal(routeId) {
+      try {
+        const res = await fetch(`/api/routes/${routeId}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        state.modalRouteData = data;
+        const r = data.route;
+
+        document.getElementById('modalRouteDate').textContent = `${r.started_at.slice(0, 16).replace('T', ' ')} · ${data.points.length} puntos GPS`;
+        document.getElementById('modalRouteTitle').textContent = r.name;
+        document.getElementById('modalRouteDist').textContent = formatDistance(r.distance_m);
+        document.getElementById('modalRouteTime').textContent = formatDuration(r.duration_sec);
+        document.getElementById('modalRouteSpeed').textContent = `${r.avg_speed_kmh} km/h`;
+        document.getElementById('downloadGpxLink').href = `/api/routes/${r.id}/gpx`;
+
+        document.getElementById('routeDetailModal').classList.remove('hidden');
+
+        setTimeout(() => {
+          if (!state.previewMap) {
+            state.previewMap = L.map('previewMap', { zoomControl: false }).setView([40.4168, -3.7038], 15);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              maxZoom: 19,
+              attribution: '© OSM'
+            }).addTo(state.previewMap);
+          }
+          state.previewMap.invalidateSize();
+          state.previewMap.eachLayer(layer => {
+            if (layer instanceof L.Polyline || layer instanceof L.Marker || layer instanceof L.CircleMarker) {
+              state.previewMap.removeLayer(layer);
+            }
+          });
+
+          if (data.points.length > 0) {
+            const latlngs = data.points.map(p => [p.lat, p.lon]);
+            const poly = L.polyline(latlngs, { color: '#15803d', weight: 5 }).addTo(state.previewMap);
+            L.circleMarker(latlngs[0], { radius: 6, color: '#fff', fillColor: '#16a34a', fillOpacity: 1 }).addTo(state.previewMap).bindPopup('Inicio');
+            L.circleMarker(latlngs[latlngs.length - 1], { radius: 6, color: '#fff', fillColor: '#dc2626', fillOpacity: 1 }).addTo(state.previewMap).bindPopup('Fin');
+
+            data.points.filter(p => p.label).forEach(wp => {
+              L.marker([wp.lat, wp.lon]).addTo(state.previewMap).bindPopup(wp.label);
+            });
+
+            state.previewMap.fitBounds(poly.getBounds(), { padding: [22, 22] });
+          }
+        }, 150);
+      } catch (e) {}
+    }
+
+    function closeRouteModal() {
+      document.getElementById('routeDetailModal').classList.add('hidden');
+    }
+
+    function repeatSelectedRoute() {
+      if (!state.modalRouteData) return;
+      const rid = state.modalRouteData.route.id;
+      closeRouteModal();
+      quickRepeatRoute(rid);
+    }
+
+    function openInGoogleMaps() {
+      if (!state.modalRouteData || !state.modalRouteData.points || state.modalRouteData.points.length === 0) {
+        alert('Esta ruta no tiene puntos GPS registrados.');
+        return;
+      }
+      const pts = state.modalRouteData.points;
+      if (pts.length === 1) {
+        window.open(`https://www.google.com/maps/search/?api=1&query=${pts[0].lat},${pts[0].lon}`, '_blank');
+        return;
+      }
+      // Muestrear hasta 12 puntos clave para construir la ruta completa en Google Maps Directions
+      const maxPts = 12;
+      const sampled = [];
+      if (pts.length <= maxPts) {
+        sampled.push(...pts);
+      } else {
+        const step = (pts.length - 1) / (maxPts - 1);
+        for (let i = 0; i < maxPts; i++) {
+          sampled.push(pts[Math.round(i * step)]);
+        }
+      }
+      const coordsPath = sampled.map(p => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`).join('/');
+      const url = `https://www.google.com/maps/dir/${coordsPath}/data=!4m2!4m1!3e2`;
+      window.open(url, '_blank');
+    }
+
+    function switchTab(tab) {
+      ['track', 'stats', 'routes'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+        const btn = document.getElementById(`tab-${t}`);
+        if (t === tab) {
+          btn.className = 'py-2.5 flex flex-col items-center text-slate-900 font-black border-t-4 border-slate-900';
+        } else {
+          btn.className = 'py-2.5 flex flex-col items-center text-slate-400 font-bold border-t-4 border-transparent';
+        }
+      });
+      if (tab === 'stats') renderStats();
+      if (tab === 'routes') renderRoutesList();
+    }
+
+    async function initApp() {
+      updateSyncBadge();
+      await flushOfflineQueue();
+      await loadRoutesForSelect();
+    }
+
+    window.addEventListener('online', flushOfflineQueue);
+    initApp();
+  </script>
+</body>
+</html>

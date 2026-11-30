@@ -1,0 +1,11 @@
+# Registro de Iteraciones y Decisiones de Diseño (Walk Tracker PWA)
+
+---
+
+## Iteración 1 — Versión inicial completa (`v1`)
+- **Qué se hizo:**
+  1. **Arquitectura idéntica a Golf Caddy PWA:** Backend `FastAPI` + `SQLite` (`./data/routes.db`), frontend móvil one-handed en Tailwind + Vanilla JS + Leaflet (OpenStreetMap), Service Worker (`sw.js`) y `manifest.json` para instalar como app en iPhone.
+  2. **Grabación GPS en tiempo real:** Seguimiento continuo mediante `navigator.geolocation.watchPosition`, filtrado de rebotes (`accuracy > 35m` y desplazamientos `< 3.5m`), acumulación Haversine de metros, cronómetro con **Pausa / Reanudar**, ritmo (`min/km`), **Screen Wake Lock API** para mantener la pantalla activa durante la marcha, hitos manuales (`label`) y cola offline en `localStorage`.
+  3. **Modo Guía ("Repetir / Seguir ruta"):** Permite seleccionar cualquier caminata completada para superponer su trazado azul sobre el recorrido verde actual, calculando distancia restante hasta el destino y desvío respecto al trazado original.
+  4. **Google Maps y GPX:** Botón **«Ver en Google Maps»** que muestrea hasta 12 puntos clave del recorrido y abre la ruta peatonal directamente en Google Maps, más endpoint `/api/routes/{id}/gpx` para descargar el track GPX estándar con waypoints.
+  5. **Despliegue aislado:** `docker-compose.yml` (`name: walk-tracker`, puerto `8096`) con servicio dedicado `cloudflared` (`profiles: [public]`), `.env.example`, `deploy.sh` con limpieza de contenedores heredados y comprobación contra `BIND_IP`, y `scripts/sync_from_zip.sh`.
