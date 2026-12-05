@@ -17,7 +17,7 @@ Aplicación web progresiva (PWA) autoalojada en Docker (FastAPI + SQLite + HTML/
 1. Crea el repositorio vacío (ej. `walk-tracker-pwa`) y clónalo en tu servidor (`~/walk-tracker-pwa`).
 2. Descomprime o sincroniza este ZIP usando `sync_from_zip.sh` (o `unzip` la primera vez):
    ```bash
-   unzip ~/Downloads/walk-tracker-pwa-v1.zip -d /tmp/wt
+   unzip ~/Downloads/walk-tracker-pwa-v2.zip -d /tmp/wt
    rsync -av /tmp/wt/walk-tracker-pwa/ ~/walk-tracker-pwa/
    cd ~/walk-tracker-pwa
    chmod +x deploy.sh scripts/sync_from_zip.sh

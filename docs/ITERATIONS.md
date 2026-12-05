@@ -9,3 +9,9 @@
   3. **Modo Guía ("Repetir / Seguir ruta"):** Permite seleccionar cualquier caminata completada para superponer su trazado azul sobre el recorrido verde actual, calculando distancia restante hasta el destino y desvío respecto al trazado original.
   4. **Google Maps y GPX:** Botón **«Ver en Google Maps»** que muestrea hasta 12 puntos clave del recorrido y abre la ruta peatonal directamente en Google Maps, más endpoint `/api/routes/{id}/gpx` para descargar el track GPX estándar con waypoints.
   5. **Despliegue aislado:** `docker-compose.yml` (`name: walk-tracker`, puerto `8096`) con servicio dedicado `cloudflared` (`profiles: [public]`), `.env.example`, `deploy.sh` con limpieza de contenedores heredados y comprobación contra `BIND_IP`, y `scripts/sync_from_zip.sh`.
+
+---
+
+## Iteración 2 — Sincronización de versión con WalkTracker iOS (`v2`)
+- **Qué se hizo:**
+  1. Sin cambios funcionales en el backend ni en el frontend PWA; se mantiene intacta la compatibilidad total con los endpoints `/api/health`, `/api/routes`, `/api/routes/{id}`, `/api/routes/{id}/points`, `/api/routes/{id}/finish`, `/api/routes/{id}/gpx` y `/api/stats/summary` consumidos por `walk-tracker-ios` (`v3`).
