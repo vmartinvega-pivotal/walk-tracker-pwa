@@ -28,3 +28,11 @@
 ## Iteración 4 — Sincronización de versión con WalkTracker iOS (`v4`)
 - **Qué se hizo:**
   1. Sin cambios funcionales en el backend ni en el frontend PWA; se mantiene intacta la compatibilidad total con los endpoints `/api/health`, `/api/routes`, `/api/routes/{id}`, `/api/routes/{id}/points`, `/api/routes/{id}/finish`, `/api/routes/{id}/gpx` y `/api/stats/summary` consumidos por `walk-tracker-ios` (`v5`).
+
+
+---
+
+## Iteración 5 — Sincronización de versión con WalkTracker iOS (`v5`)
+- **Qué se hizo:**
+  1. Sin cambios funcionales en el backend ni en el frontend PWA; se mantiene intacta la compatibilidad total con los endpoints `/api/health`, `/api/routes`, `/api/routes/{id}`, `/api/routes/{id}/points`, `/api/routes/{id}/finish`, `/api/routes/{id}/gpx` y `/api/stats/summary` consumidos por `walk-tracker-ios` (`v6`).
+  2. Actualizada la referencia del dominio público de ejemplo en `README.md` a `https://tracker.vicentemartinvega.com`.

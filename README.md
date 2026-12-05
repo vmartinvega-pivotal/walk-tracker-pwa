@@ -17,13 +17,13 @@ Aplicación web progresiva (PWA) autoalojada en Docker (FastAPI + SQLite + HTML/
 1. Crea el repositorio vacío (ej. `walk-tracker-pwa`) y clónalo en tu servidor (`~/walk-tracker-pwa`).
 2. Descomprime o sincroniza este ZIP usando `sync_from_zip.sh` (o `unzip` la primera vez):
    ```bash
-   unzip ~/Downloads/walk-tracker-pwa-v4.zip -d /tmp/wt
+   unzip ~/Downloads/walk-tracker-pwa-v5.zip -d /tmp/wt
    rsync -av /tmp/wt/walk-tracker-pwa/ ~/walk-tracker-pwa/
    cd ~/walk-tracker-pwa
    chmod +x deploy.sh scripts/sync_from_zip.sh
    git add -A && git commit -m "feat(v1): initial walk-tracker-pwa release" && git push
    ```
-3. Crea un túnel exclusivo en **Cloudflare Zero Trust → Networks → Tunnels** y en **Public Hostname** (ej. `rutas.vicentemartinvega.com`) apunta:
+3. Crea un túnel exclusivo en **Cloudflare Zero Trust → Networks → Tunnels** y en **Public Hostname** (ej. `tracker.vicentemartinvega.com`) apunta:
    - **Service Type:** `HTTP`
    - **URL:** `walk-tracker:8000` *(nombre del servicio Docker y puerto interno `8000`)*.
 4. Configura `.env` y despliega:
@@ -38,7 +38,7 @@ Aplicación web progresiva (PWA) autoalojada en Docker (FastAPI + SQLite + HTML/
 
 ## 2. Instalación como App en el iPhone (Safari)
 
-1. Abre **Safari** en tu iPhone y entra en `https://rutas.vicentemartinvega.com` (autentícate en Cloudflare Access si está activo).
+1. Abre **Safari** en tu iPhone y entra en `https://tracker.vicentemartinvega.com` (autentícate en Cloudflare Access si está activo).
 2. Toca el botón de menú **`≡`** a la izquierda de la barra de direcciones → **Compartir** → **«Añadir a pantalla de inicio»** → **Añadir**.
 3. Abre la app desde el icono **WalkTracker** en tu pantalla de inicio. Al iniciar la primera caminata, concede permiso de ubicación **«Permitir al usar la app»** con **Ubicación exacta** activada.
 
