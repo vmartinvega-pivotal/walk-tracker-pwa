@@ -15,3 +15,9 @@
 ## Iteración 2 — Sincronización de versión con WalkTracker iOS (`v2`)
 - **Qué se hizo:**
   1. Sin cambios funcionales en el backend ni en el frontend PWA; se mantiene intacta la compatibilidad total con los endpoints `/api/health`, `/api/routes`, `/api/routes/{id}`, `/api/routes/{id}/points`, `/api/routes/{id}/finish`, `/api/routes/{id}/gpx` y `/api/stats/summary` consumidos por `walk-tracker-ios` (`v3`).
+
+---
+
+## Iteración 3 — Sincronización de versión con WalkTracker iOS (`v3`)
+- **Qué se hizo:**
+  1. Sin cambios funcionales en el backend ni en el frontend PWA; se mantiene intacta la compatibilidad total con los endpoints `/api/health`, `/api/routes`, `/api/routes/{id}`, `/api/routes/{id}/points`, `/api/routes/{id}/finish`, `/api/routes/{id}/gpx` y `/api/stats/summary` consumidos por `walk-tracker-ios` (`v4`).
