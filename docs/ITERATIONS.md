@@ -43,3 +43,11 @@
 - **Qué se hizo:**
   1. Sin cambios funcionales en el backend ni en el frontend PWA; se mantiene intacta la compatibilidad total con los endpoints `/api/health`, `/api/routes`, `/api/routes/{id}`, `/api/routes/{id}/points`, `/api/routes/{id}/finish`, `/api/routes/{id}/gpx` y `/api/stats/summary` consumidos por `walk-tracker-ios` (`v7`).
   2. Actualizada la referencia del paquete ZIP en `README.md` a `walk-tracker-pwa-v6.zip`.
+
+
+---
+
+## Iteración 7 — Sincronización de versión con WalkTracker iOS (`v7`)
+- **Qué se hizo:**
+  1. Expuesto el campo opcional `"version": "v7"` en `/api/health` (manteniendo `"status": "ok"` y total retrocompatibilidad) para que la app iOS pueda consultar y mostrar en **Ajustes** la versión desplegada del backend PWA junto con la versión de iOS.
+  2. Mantenida intacta la compatibilidad total con `/api/routes`, `/api/routes/{id}`, `/api/routes/{id}/points`, `/api/routes/{id}/finish`, `/api/routes/{id}/gpx` y `/api/stats/summary` consumidos por `walk-tracker-ios` (`v8`).
