@@ -142,7 +142,7 @@ def recalculate_route_metrics(conn: sqlite3.Connection, route_id: int, duration_
     )
 
 
-PWA_VERSION = "v7"
+PWA_VERSION = "v8"
 
 
 @app.get("/api/health")

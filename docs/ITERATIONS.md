@@ -51,3 +51,12 @@
 - **Qué se hizo:**
   1. Expuesto el campo opcional `"version": "v7"` en `/api/health` (manteniendo `"status": "ok"` y total retrocompatibilidad) para que la app iOS pueda consultar y mostrar en **Ajustes** la versión desplegada del backend PWA junto con la versión de iOS.
   2. Mantenida intacta la compatibilidad total con `/api/routes`, `/api/routes/{id}`, `/api/routes/{id}/points`, `/api/routes/{id}/finish`, `/api/routes/{id}/gpx` y `/api/stats/summary` consumidos por `walk-tracker-ios` (`v8`).
+
+
+---
+
+## Iteración 8 — Sincronización de versión con WalkTracker iOS (`v8`)
+- **Qué se hizo:**
+  1. Actualizado `PWA_VERSION = "v8"` en `/api/health` (`backend/main.py`) para que coincida con la versión desplegada mostrada en **WalkTracker iOS (`v9`) → Ajustes → Versiones Desplegadas**.
+  2. Añadida etiqueta visual `v8` en la cabecera de la interfaz web (`frontend/index.html`) y actualizada la versión de caché del Service Worker (`walk-tracker-shell-v8`).
+  3. Mantenida intacta la compatibilidad total con `/api/routes`, `/api/routes/{id}`, `/api/routes/{id}/points`, `/api/routes/{id}/finish`, `/api/routes/{id}/gpx` y `/api/stats/summary`.
