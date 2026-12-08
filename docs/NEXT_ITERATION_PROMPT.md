@@ -1,9 +1,5 @@
 # Prompt Maestro Compartido (Walk Tracker PWA + WalkTracker iOS)
 
-Copia y pega el siguiente prompt en una nueva conversación adjuntando los últimos archivos ZIP de ambos proyectos (`walk-tracker-pwa-vX.zip` y `walk-tracker-ios-vY.zip`) para continuar el desarrollo sincronizado:
-
----
-
 ```markdown
 Vamos a continuar con el desarrollo iterativo y sincronizado de dos proyectos complementarios adjuntos en esta conversación:
 1. **Walk Tracker PWA** (`walk-tracker-pwa-vX.zip`): aplicación web progresiva autoalojada en Docker (FastAPI + SQLite + HTML/Tailwind/Vanilla JS + Leaflet) diseñada para registrar rutas a pie desde iPhone/Safari con una sola mano, repetir rutas guardadas con guía visual y exportar recorridos en Google Maps y GPX.
@@ -42,5 +38,5 @@ Vamos a continuar con el desarrollo iterativo y sincronizado de dos proyectos co
 - [Añade aquí los cambios de PWA, o escribe "Sin cambios funcionales en PWA salvo sincronización si aplica"]
 
 **En WalkTracker iOS:**
-- [Añade aquí los cambios para iOS]
+- [Añade aquí cualquier otro cambio para iOS. Por favor al final dame los dos zips autocontenidos para poder descargarlos y ademas los comandos para sincronizar en el formato ./scripts/sync_from_zip.sh /mnt/c/Users/vegav/Downloads/<fichero zip> . --commit <message> --push]
 ```
