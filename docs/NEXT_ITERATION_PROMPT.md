@@ -1,6 +1,3 @@
-# Prompt Maestro Compartido (Walk Tracker PWA + WalkTracker iOS)
-
-```markdown
 Vamos a continuar con el desarrollo iterativo y sincronizado de dos proyectos complementarios adjuntos en esta conversación:
 1. **Walk Tracker PWA** (`walk-tracker-pwa-vX.zip`): aplicación web progresiva autoalojada en Docker (FastAPI + SQLite + HTML/Tailwind/Vanilla JS + Leaflet) diseñada para registrar rutas a pie desde iPhone/Safari con una sola mano, repetir rutas guardadas con guía visual y exportar recorridos en Google Maps y GPX.
 2. **WalkTracker iOS** (`walk-tracker-ios-vY.zip`): aplicación nativa en SwiftUI (`iOS 17+`) con MapKit nativo, GPS continuo en segundo plano, cola offline persistente, autenticación Cloudflare Zero Trust y comandos de voz con Siri (`AppIntents`), generada con XcodeGen (`project.yml`) y compilada en GitHub Actions (`WalkTracker-unsigned.ipa`) para instalar en iPhone con SideStore.
@@ -39,4 +36,3 @@ Vamos a continuar con el desarrollo iterativo y sincronizado de dos proyectos co
 
 **En WalkTracker iOS:**
 - [Añade aquí cualquier otro cambio para iOS. Por favor al final dame los dos zips autocontenidos para poder descargarlos y ademas los comandos para sincronizar en el formato ./scripts/sync_from_zip.sh /mnt/c/Users/vegav/Downloads/<fichero zip> . --commit <message> --push]
-```
