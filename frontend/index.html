@@ -30,7 +30,7 @@
         <div>
           <div class="flex items-center gap-1.5">
             <span class="text-sm font-black leading-none text-slate-900">Walk Tracker</span>
-            <span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[9px] font-black text-slate-600">v8</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[9px] font-black text-slate-600">v10</span>
           </div>
           <div id="headerGpsStatus" class="text-[10px] font-bold text-slate-500 mt-0.5">GPS en espera</div>
         </div>
@@ -108,7 +108,7 @@
             <div id="liveDistanceSub" class="text-[11px] font-bold text-emerald-700 mt-0.5">0.00 km</div>
           </div>
           <div class="bg-white p-3.5 rounded-2xl border-2 border-slate-200 text-center shadow-sm">
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Tiempo</div>
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Tiempo activo</div>
             <div id="liveTimerMain" class="text-3xl font-black text-slate-900 mt-0.5 font-mono">00:00</div>
             <div id="livePaceSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Ritmo: — min/km</div>
           </div>
@@ -135,6 +135,7 @@
         <!-- MAPA EN VIVO -->
         <div class="bg-white p-2 rounded-2xl border-2 border-slate-200 shadow-sm">
           <div id="liveMap" class="w-full h-56 rounded-xl bg-slate-100"></div>
+          <p id="liveGapLegend" class="hidden px-1 pt-1 text-[10px] text-slate-600">Puntos grises · Sin registro GPS continuo</p>
           <div class="flex items-center justify-between px-1 pt-2 text-[10px] font-bold text-slate-500">
             <div class="flex items-center gap-3">
               <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span> Tu recorrido</span>
@@ -247,6 +248,11 @@
 
       <div class="bg-white p-1.5 rounded-2xl border-2 border-slate-200">
         <div id="previewMap" class="w-full h-56 rounded-xl bg-slate-100"></div>
+        <div id="previewReplay" class="hidden flex items-center gap-2 text-xs">
+          <button id="previewPlay" type="button" class="rounded-lg bg-slate-100 px-3 py-2 font-bold" onclick="toggleReplay()">Reproducir</button>
+          <input id="previewProgress" class="min-w-0 flex-1" type="range" min="0" value="0" aria-label="Punto del recorrido" oninput="seekReplay(this.value)">
+        </div>
+        <p id="previewGapLegend" class="hidden text-xs text-slate-600">Puntos grises: tramo sin registro GPS continuo.</p>
       </div>
 
       <!-- ACCIONES: REPETIR RUTA + VER EN GOOGLE MAPS + DESCARGAR GPX -->
@@ -297,8 +303,15 @@
       guidePoints: [],
       distanceM: 0,
       durationSec: 0,
+      lastCheckpointSec: 0,
+      activeMs: 0,
+      lastFixMs: null,
+      minFixMs: 0,
+      segmentId: 0,
+      suspended: false,
+      finishing: false,
+      starting: false,
       watchId: null,
-      timerInterval: null,
       syncInterval: null,
       wakeLock: null,
       liveMap: null,
@@ -306,7 +319,9 @@
       guidePolyline: null,
       currentMarker: null,
       previewMap: null,
-      modalRouteData: null
+      modalRouteData: null,
+      replayTimer: null,
+      replayIndex: null
     };
 
     if ('serviceWorker' in navigator) {
@@ -327,7 +342,102 @@
       const dLon = toRad(lon2 - lon1);
       const a = Math.sin(dLat / 2) ** 2 +
                 Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+    }
+
+    const maxFixGapMs = 30000;
+    const recordingKey = 'walk_active_recording_v10';
+    const trackStyle = { color: '#15803d', weight: 5, smoothFactor: 0 };
+    const gapStyle = { color: '#64748b', weight: 4, dashArray: '1, 8', lineCap: 'round', smoothFactor: 0 };
+
+    function trackGeometry(points) {
+      const segments = [];
+      const gaps = [];
+      const latLng = p => [p.lat, p.lon];
+      for (let i = 0; i < points.length; i++) {
+        const point = points[i];
+        const last = points[i - 1];
+        if (!last) segments.push([]);
+        else if (point.break_before || point.segment_id !== last.segment_id || point.seq > last.seq + 1) {
+          segments.push([]);
+          gaps.push([latLng(last), latLng(point)]);
+        }
+        segments[segments.length - 1].push(latLng(point));
+      }
+      return { segments, gaps };
+    }
+
+    function setGapLayers(gaps, lines, stops) {
+      lines.setLatLngs(gaps);
+      stops.clearLayers();
+      for (const [from, to] of gaps) {
+        if (haversineMeters(...from, ...to) < 10) {
+          L.circleMarker(to, { radius: 5, color: '#64748b', fillColor: '#ffffff', fillOpacity: 1 })
+            .bindPopup('Interrupción del registro').addTo(stops);
+        }
+      }
+    }
+
+    function drawTrack(points, track, gap, stops) {
+      const geometry = trackGeometry(points);
+      track.setLatLngs(geometry.segments);
+      setGapLayers(geometry.gaps, gap, stops);
+    }
+
+    function updateLiveGapLegend() {
+      const hasGaps = state.liveGap.getLatLngs().length || state.guideGap.getLatLngs().length;
+      document.getElementById('liveGapLegend').classList.toggle('hidden', !hasGaps);
+    }
+
+    function updateDuration() {
+      state.durationSec = Math.floor(state.activeMs / 1000);
+    }
+
+    function interruptRecording(now = Date.now()) {
+      state.lastFixMs = null;
+      state.minFixMs = now;
+      // Preserve the previous point for the dotted link only.
+      state.segmentId = (state.points.at(-1)?.segment_id ?? -1) + 1;
+      updateDuration();
+    }
+
+    function saveActiveRecording() {
+      if (!state.activeRoute || state.finishing) return;
+      const snapshot = {
+        route: state.activeRoute,
+        points: state.points,
+        pending: state.pendingBatch,
+        guide: state.guidePoints,
+        activeMs: state.activeMs,
+        distanceM: state.distanceM,
+        paused: state.status === 'paused'
+      };
+      try {
+        localStorage.setItem(recordingKey, JSON.stringify(snapshot));
+      } catch {
+        // The server and offline queue still retain their synchronized batches.
+      }
+    }
+
+    function restoreActiveRecording() {
+      let saved;
+      try {
+        saved = JSON.parse(localStorage.getItem(recordingKey) || 'null');
+      } catch {
+        return;
+      }
+      if (!saved) return;
+      state.activeRoute = saved.route;
+      state.points = saved.points;
+      state.pendingBatch = saved.pending;
+      state.guidePoints = saved.guide;
+      state.activeMs = saved.activeMs;
+      state.distanceM = saved.distanceM;
+      state.status = saved.paused ? 'paused' : 'recording';
+      state.suspended = document.visibilityState === 'hidden';
+      interruptRecording();
+      showActiveTrackingUi();
+      startSensors();
     }
 
     function formatDuration(sec) {
@@ -350,8 +460,9 @@
       if (distanceM < 30 || durationSec < 5) return '— min/km';
       const minPerKm = (durationSec / 60) / (distanceM / 1000);
       if (minPerKm > 60) return '— min/km';
-      const mins = Math.floor(minPerKm);
-      const secs = Math.round((minPerKm - mins) * 60);
+      const seconds = Math.round(minPerKm * 60);
+      const mins = Math.floor(seconds / 60);
+      const secs = seconds % 60;
       return `${mins}:${String(secs).padStart(2, '0')} min/km`;
     }
 
@@ -380,23 +491,44 @@
       }
     }
 
-    async function flushOfflineQueue() {
-      const q = getOfflineQueue();
-      if (q.length === 0) return;
-      const remaining = [];
-      for (const item of q) {
-        try {
-          const res = await fetch(item.url, {
-            method: item.method,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(item.body)
-          });
-          if (!res.ok) remaining.push(item);
-        } catch (e) {
-          remaining.push(item);
+    let flushingQueue = null;
+
+    function flushOfflineQueue() {
+      if (flushingQueue) return flushingQueue;
+      flushingQueue = (async () => {
+        while (true) {
+          const item = getOfflineQueue()[0];
+          if (!item) return;
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 15000);
+          try {
+            const res = await fetch(item.url, {
+              method: item.method,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(item.body),
+              signal: controller.signal
+            });
+            if (!res.ok) {
+              // A route deleted elsewhere cannot accept these points or its queued finish.
+              if (res.status !== 404) return;
+            } else if (!res.headers.get('content-type')?.includes('application/json')) {
+              return;
+            }
+          } catch {
+            return;
+          } finally {
+            clearTimeout(timeout);
+          }
+          saveOfflineQueue(getOfflineQueue().slice(1));
         }
-      }
-      saveOfflineQueue(remaining);
+      })().finally(() => { flushingQueue = null; });
+      return flushingQueue;
+    }
+
+    function enqueueWrite(url, body) {
+      const queue = getOfflineQueue();
+      queue.push({ url, method: 'POST', body });
+      saveOfflineQueue(queue);
     }
 
     async function requestWakeLock() {
@@ -420,7 +552,15 @@
     }
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && state.status === 'recording') {
+      if (state.status !== 'recording' || state.finishing) return;
+      if (document.visibilityState === 'hidden') {
+        interruptRecording();
+        state.suspended = true;
+        saveActiveRecording();
+        sendPendingPointsBatch(true);
+      } else if (state.suspended) {
+        state.suspended = false;
+        state.minFixMs = Date.now();
         requestWakeLock();
       }
     });
@@ -433,8 +573,12 @@
         attribution: '© OSM'
       }).addTo(state.liveMap);
 
-      state.guidePolyline = L.polyline([], { color: '#0284c7', weight: 5, opacity: 0.75, dashArray: '8, 6' }).addTo(state.liveMap);
-      state.livePolyline = L.polyline([], { color: '#15803d', weight: 5 }).addTo(state.liveMap);
+      state.guidePolyline = L.polyline([], { color: '#0284c7', weight: 5, opacity: 0.75, dashArray: '8, 6', smoothFactor: 0 }).addTo(state.liveMap);
+      state.livePolyline = L.polyline([], trackStyle).addTo(state.liveMap);
+      state.liveGap = L.polyline([], gapStyle).addTo(state.liveMap);
+      state.guideGap = L.polyline([], gapStyle).addTo(state.liveMap);
+      state.liveStops = L.layerGroup().addTo(state.liveMap);
+      state.guideStops = L.layerGroup().addTo(state.liveMap);
     }
 
     function centerLiveMap() {
@@ -473,6 +617,7 @@
     }
 
     async function startRoute() {
+      if (state.activeRoute || state.finishing || state.starting) return;
       if (!navigator.geolocation) {
         alert('Tu navegador no soporta GPS o requiere HTTPS.');
         return;
@@ -483,16 +628,20 @@
       const parentRouteId = guideIdVal ? Number(guideIdVal) : null;
 
       let created = null;
+      state.starting = true;
       try {
         const res = await fetch('/api/routes', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: nameVal || null, parent_route_id: parentRouteId })
         });
+        if (!res.ok) throw new Error('HTTP');
         created = await res.json();
       } catch (e) {
         alert('No se pudo conectar con el servidor para crear la ruta.');
         return;
+      } finally {
+        state.starting = false;
       }
 
       state.activeRoute = created;
@@ -501,7 +650,11 @@
       state.pendingBatch = [];
       state.guidePoints = [];
       state.distanceM = 0;
-      state.durationSec = 0;
+      state.activeMs = 0;
+      state.lastCheckpointSec = 0;
+      state.lastFixMs = null;
+      state.suspended = document.visibilityState === 'hidden';
+      interruptRecording();
 
       if (parentRouteId) {
         try {
@@ -511,6 +664,7 @@
         } catch (e) {}
       }
 
+      saveActiveRecording();
       showActiveTrackingUi();
       startSensors();
     }
@@ -521,40 +675,34 @@
       document.getElementById('activeRouteNameLabel').textContent = state.activeRoute.name;
 
       initLiveMap();
+      updatePauseUi();
       setTimeout(() => {
         state.liveMap.invalidateSize();
-        state.livePolyline.setLatLngs(state.points.map(p => [p.lat, p.lon]));
+        drawTrack(state.points, state.livePolyline, state.liveGap, state.liveStops);
         if (state.guidePoints.length > 0) {
-          state.guidePolyline.setLatLngs(state.guidePoints.map(p => [p.lat, p.lon]));
+          drawTrack(state.guidePoints, state.guidePolyline, state.guideGap, state.guideStops);
           document.getElementById('activeGuideBanner').classList.remove('hidden');
           document.getElementById('legendGuideItem').classList.remove('hidden');
           const parentMeta = state.routes.find(r => r.id === state.activeRoute.parent_route_id);
           document.getElementById('guideTargetDist').textContent = parentMeta ? `Objetivo: ${formatDistance(parentMeta.distance_m)}` : '';
           state.liveMap.fitBounds(state.guidePolyline.getBounds(), { padding: [20, 20] });
         } else {
-          state.guidePolyline.setLatLngs([]);
+          drawTrack([], state.guidePolyline, state.guideGap, state.guideStops);
           document.getElementById('activeGuideBanner').classList.add('hidden');
           document.getElementById('legendGuideItem').classList.add('hidden');
         }
+        updateLiveGapLegend();
       }, 150);
 
       updateLiveMetricsUi();
     }
 
     function startSensors() {
-      requestWakeLock();
-
-      if (state.timerInterval) clearInterval(state.timerInterval);
-      state.timerInterval = setInterval(() => {
-        if (state.status === 'recording') {
-          state.durationSec += 1;
-          updateLiveMetricsUi();
-        }
-      }, 1000);
+      if (state.status === 'recording' && !state.suspended) requestWakeLock();
 
       if (state.syncInterval) clearInterval(state.syncInterval);
       state.syncInterval = setInterval(() => {
-        sendPendingPointsBatch();
+        if (!state.finishing) sendPendingPointsBatch(state.durationSec > state.lastCheckpointSec);
       }, 8000);
 
       if (state.watchId !== null) navigator.geolocation.clearWatch(state.watchId);
@@ -575,13 +723,33 @@
       document.getElementById('gpsAccuracyLabel').textContent = `±${acc} m`;
       document.getElementById('headerGpsStatus').textContent = `GPS activo (±${acc}m)`;
 
-      if (state.status !== 'recording') return;
-      if (acc > 35) return; // Descartar rebotes muy imprecisos
+      if (state.status !== 'recording' || state.suspended || state.finishing) return;
+      if (accuracy > 35 || accuracy <= 0) return;
 
-      if (state.points.length > 0) {
-        const prev = state.points[state.points.length - 1];
+      const fixMs = pos.timestamp;
+      if (fixMs < state.minFixMs || fixMs <= (state.lastFixMs ?? 0) ||
+          Math.abs(Date.now() - fixMs) > maxFixGapMs) return;
+
+      if (state.lastFixMs !== null) {
+        const interval = fixMs - state.lastFixMs;
+        if (interval > maxFixGapMs) {
+          state.segmentId = (state.points.at(-1)?.segment_id ?? -1) + 1;
+        } else {
+          state.activeMs += interval;
+        }
+      }
+      state.lastFixMs = fixMs;
+      updateDuration();
+
+      const prev = state.points.at(-1);
+      if (prev?.segment_id === state.segmentId) {
         const stepM = haversineMeters(prev.lat, prev.lon, latitude, longitude);
-        if (stepM < 3.5) return; // Filtrar micro-oscilaciones estando quieto
+        const dt = Math.max(1, (fixMs - Date.parse(prev.recorded_at)) / 1000);
+        if (stepM < Math.max(3.5, accuracy * 0.55) || stepM / dt > 7.5 ||
+            (speed !== null && speed >= 0 && speed < 0.35 && stepM < 10)) {
+          updateLiveMetricsUi();
+          return;
+        }
         state.distanceM += stepM;
       }
 
@@ -594,14 +762,16 @@
         accuracy_m: acc,
         speed_ms: speed !== null ? Math.round(speed * 100) / 100 : null,
         label: null,
-        recorded_at: new Date().toISOString()
+        recorded_at: new Date(fixMs).toISOString(),
+        segment_id: state.segmentId
       };
 
       state.points.push(pt);
       state.pendingBatch.push(pt);
 
       if (state.liveMap) {
-        state.livePolyline.addLatLng([latitude, longitude]);
+        drawTrack(state.points, state.livePolyline, state.liveGap, state.liveStops);
+        updateLiveGapLegend();
         if (!state.currentMarker) {
           state.currentMarker = L.circleMarker([latitude, longitude], {
             radius: 7,
@@ -622,31 +792,27 @@
       }
     }
 
-    async function sendPendingPointsBatch() {
-      if (!state.activeRoute || state.pendingBatch.length === 0) return;
-      const batch = state.pendingBatch.splice(0, state.pendingBatch.length);
-      const url = `/api/routes/${state.activeRoute.id}/points`;
-      const body = {
-        points: batch,
-        duration_sec: state.durationSec,
-        distance_m: state.distanceM
-      };
-
-      try {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
+    function stagePendingPoints(checkpoint = false) {
+      if (!state.activeRoute) return;
+      if (state.pendingBatch.length || checkpoint === true) {
+        const url = `/api/routes/${state.activeRoute.id}/points`;
+        enqueueWrite(url, {
+          points: state.pendingBatch,
+          duration_sec: state.durationSec
         });
-        if (!res.ok) throw new Error('HTTP');
-      } catch (e) {
-        const q = getOfflineQueue();
-        q.push({ url, method: 'POST', body });
-        saveOfflineQueue(q);
+        state.pendingBatch = [];
+        state.lastCheckpointSec = state.durationSec;
       }
+      saveActiveRecording();
+    }
+
+    function sendPendingPointsBatch(checkpoint = false) {
+      stagePendingPoints(checkpoint);
+      return flushOfflineQueue();
     }
 
     function addManualWaypoint() {
+      if (!state.activeRoute || state.finishing) return;
       if (state.points.length === 0) {
         alert('Espera a tener al menos un punto GPS fijado para marcar un hito.');
         return;
@@ -664,7 +830,8 @@
         accuracy_m: last.accuracy_m,
         speed_ms: 0,
         label,
-        recorded_at: new Date().toISOString()
+        recorded_at: last.recorded_at,
+        segment_id: last.segment_id
       };
 
       state.points.push(wpPt);
@@ -685,61 +852,75 @@
 
       if (state.guidePoints.length > 0 && state.points.length > 0) {
         const curr = state.points[state.points.length - 1];
-        const endPt = state.guidePoints[state.guidePoints.length - 1];
-        const remM = haversineMeters(curr.lat, curr.lon, endPt.lat, endPt.lon);
-
         let minOffTrack = Infinity;
-        for (const gp of state.guidePoints) {
+        let nearestIndex = 0;
+        for (const [i, gp] of state.guidePoints.entries()) {
           const d = haversineMeters(curr.lat, curr.lon, gp.lat, gp.lon);
-          if (d < minOffTrack) minOffTrack = d;
+          if (d < minOffTrack) {
+            minOffTrack = d;
+            nearestIndex = i;
+          }
+        }
+        let remM = minOffTrack;
+        for (const segment of trackGeometry(state.guidePoints.slice(nearestIndex)).segments) {
+          for (let i = 1; i < segment.length; i++) {
+            remM += haversineMeters(...segment[i - 1], ...segment[i]);
+          }
         }
         document.getElementById('guideRemainingDist').textContent = formatDistance(remM);
         document.getElementById('guideOffTrackDist').textContent = `${Math.round(minOffTrack)} m`;
       }
     }
 
-    function togglePauseRoute() {
+    function updatePauseUi() {
+      const paused = state.status === 'paused';
       const btn = document.getElementById('pauseBtn');
       const badge = document.getElementById('recStatusBadge');
+      btn.textContent = paused ? '▶ REANUDAR' : '⏸ PAUSAR';
+      btn.classList.toggle('bg-emerald-700', paused);
+      btn.classList.toggle('text-white', paused);
+      btn.classList.toggle('bg-amber-500', !paused);
+      btn.classList.toggle('text-slate-950', !paused);
+      badge.textContent = paused ? 'En pausa' : 'Grabando';
+      badge.className = 'text-[9px] font-black uppercase px-1.5 py-0.5 rounded ' +
+        (paused ? 'bg-amber-500 text-slate-950' : 'bg-emerald-600 text-white');
+    }
+
+    function togglePauseRoute() {
+      if (!state.activeRoute || state.finishing) return;
+      interruptRecording();
       if (state.status === 'recording') {
         state.status = 'paused';
-        btn.textContent = '▶ REANUDAR';
-        btn.className = 'py-4 rounded-2xl bg-emerald-700 text-white font-black text-sm shadow-md active:scale-[0.99]';
-        badge.textContent = 'En pausa';
-        badge.className = 'text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500 text-slate-950';
-        sendPendingPointsBatch();
+        releaseWakeLock();
+        sendPendingPointsBatch(true);
       } else {
         state.status = 'recording';
-        btn.textContent = '⏸ PAUSAR';
-        btn.className = 'py-4 rounded-2xl bg-amber-500 text-slate-950 font-black text-sm shadow-md active:scale-[0.99]';
-        badge.textContent = 'Grabando';
-        badge.className = 'text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-600 text-white';
+        state.suspended = document.visibilityState === 'hidden';
+        saveActiveRecording();
         requestWakeLock();
       }
+      updatePauseUi();
+      updateLiveMetricsUi();
     }
 
     async function finishActiveRoute() {
-      if (!state.activeRoute) return;
+      if (!state.activeRoute || state.finishing) return;
       if (!confirm('¿Finalizar y guardar esta caminata?')) return;
 
+      interruptRecording();
+      state.finishing = true;
       state.status = 'idle';
       if (state.watchId !== null) navigator.geolocation.clearWatch(state.watchId);
-      if (state.timerInterval) clearInterval(state.timerInterval);
       if (state.syncInterval) clearInterval(state.syncInterval);
       releaseWakeLock();
 
-      await sendPendingPointsBatch();
+      const finishedId = state.activeRoute.id;
+      stagePendingPoints();
+      enqueueWrite(`/api/routes/${finishedId}/finish`, { duration_sec: state.durationSec });
+      localStorage.removeItem(recordingKey);
       await flushOfflineQueue();
 
-      const finishedId = state.activeRoute.id;
-      try {
-        await fetch(`/api/routes/${finishedId}/finish`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ duration_sec: state.durationSec })
-        });
-      } catch (e) {}
-
+      state.finishing = false;
       state.activeRoute = null;
       document.getElementById('activeTrackCard').classList.add('hidden');
       document.getElementById('idleSetupCard').classList.remove('hidden');
@@ -850,6 +1031,8 @@
         const res = await fetch(`/api/routes/${routeId}`);
         if (!res.ok) return;
         const data = await res.json();
+        stopReplay();
+        state.replayIndex = null;
         state.modalRouteData = data;
         const r = data.route;
 
@@ -862,7 +1045,9 @@
 
         document.getElementById('routeDetailModal').classList.remove('hidden');
 
+        document.getElementById('previewReplay').classList.add('hidden');
         setTimeout(() => {
+          if (state.modalRouteData !== data || document.getElementById('routeDetailModal').classList.contains('hidden')) return;
           if (!state.previewMap) {
             state.previewMap = L.map('previewMap', { zoomControl: false }).setView([40.4168, -3.7038], 15);
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -872,14 +1057,27 @@
           }
           state.previewMap.invalidateSize();
           state.previewMap.eachLayer(layer => {
-            if (layer instanceof L.Polyline || layer instanceof L.Marker || layer instanceof L.CircleMarker) {
+            if (layer instanceof L.Polyline || layer instanceof L.Marker || layer instanceof L.CircleMarker ||
+                layer === state.previewStops) {
               state.previewMap.removeLayer(layer);
             }
           });
 
+          document.getElementById('previewReplay').classList.toggle('hidden', data.points.length < 2);
+          document.getElementById('previewGapLegend').classList.add('hidden');
           if (data.points.length > 0) {
             const latlngs = data.points.map(p => [p.lat, p.lon]);
-            const poly = L.polyline(latlngs, { color: '#15803d', weight: 5 }).addTo(state.previewMap);
+            state.previewReference = L.polyline([], { ...trackStyle, color: '#94a3b8', opacity: 0.5 }).addTo(state.previewMap);
+            state.previewTrack = L.polyline([], trackStyle).addTo(state.previewMap);
+            state.previewGap = L.polyline([], gapStyle).addTo(state.previewMap);
+            state.replayMarker = L.circleMarker(latlngs[0], { radius: 7, color: '#0284c7', fillOpacity: 1 });
+            const geometry = trackGeometry(data.points);
+            state.previewReference.setLatLngs(geometry.segments);
+            state.previewStops = L.layerGroup().addTo(state.previewMap);
+            setGapLayers(geometry.gaps, state.previewGap, state.previewStops);
+            document.getElementById('previewGapLegend').classList.toggle('hidden', !geometry.gaps.length);
+            document.getElementById('previewProgress').max = data.points.length - 1;
+            renderReplay();
             L.circleMarker(latlngs[0], { radius: 6, color: '#fff', fillColor: '#16a34a', fillOpacity: 1 }).addTo(state.previewMap).bindPopup('Inicio');
             L.circleMarker(latlngs[latlngs.length - 1], { radius: 6, color: '#fff', fillColor: '#dc2626', fillOpacity: 1 }).addTo(state.previewMap).bindPopup('Fin');
 
@@ -887,13 +1085,52 @@
               L.marker([wp.lat, wp.lon]).addTo(state.previewMap).bindPopup(wp.label);
             });
 
-            state.previewMap.fitBounds(poly.getBounds(), { padding: [22, 22] });
+            state.previewMap.fitBounds(L.latLngBounds(latlngs), { padding: [22, 22], maxZoom: 18 });
           }
         }, 150);
       } catch (e) {}
     }
 
+    function renderReplay() {
+      const pts = state.modalRouteData.points;
+      const idx = state.replayIndex ?? pts.length - 1;
+      state.previewTrack.setLatLngs(trackGeometry(pts.slice(0, idx + 1)).segments);
+      document.getElementById('previewProgress').value = idx;
+      if (state.replayIndex !== null) {
+        state.replayMarker.setLatLng([pts[idx].lat, pts[idx].lon]).addTo(state.previewMap);
+      }
+    }
+
+    function stopReplay() {
+      clearInterval(state.replayTimer);
+      state.replayTimer = null;
+      document.getElementById('previewPlay').textContent = 'Reproducir';
+    }
+
+    function seekReplay(value) {
+      stopReplay();
+      state.replayIndex = Number(value);
+      renderReplay();
+    }
+
+    function toggleReplay() {
+      if (state.replayTimer !== null) {
+        stopReplay();
+        return;
+      }
+      const total = state.modalRouteData.points.length;
+      if (state.replayIndex === null || state.replayIndex >= total - 1) state.replayIndex = 0;
+      renderReplay();
+      document.getElementById('previewPlay').textContent = 'Pausar';
+      state.replayTimer = setInterval(() => {
+        state.replayIndex++;
+        renderReplay();
+        if (state.replayIndex >= total - 1) stopReplay();
+      }, Math.max(40, Math.min(180, 6000 / total)));
+    }
+
     function closeRouteModal() {
+      stopReplay();
       document.getElementById('routeDetailModal').classList.add('hidden');
     }
 
@@ -916,15 +1153,22 @@
       }
       // Muestrear hasta 12 puntos clave para construir la ruta completa en Google Maps Directions
       const maxPts = 12;
-      const sampled = [];
-      if (pts.length <= maxPts) {
-        sampled.push(...pts);
-      } else {
-        const step = (pts.length - 1) / (maxPts - 1);
-        for (let i = 0; i < maxPts; i++) {
-          sampled.push(pts[Math.round(i * step)]);
+      const indices = new Set([0, pts.length - 1]);
+      let turnaround = 0;
+      let furthest = -1;
+      for (const [index, pt] of pts.entries()) {
+        const distance = haversineMeters(pts[0].lat, pts[0].lon, pt.lat, pt.lon);
+        if (distance > furthest) {
+          furthest = distance;
+          turnaround = index;
         }
       }
+      indices.add(turnaround);
+      const step = (pts.length - 1) / (maxPts - 1);
+      for (let i = 1; i < maxPts - 1 && indices.size < maxPts; i++) {
+        indices.add(Math.round(i * step));
+      }
+      const sampled = [...indices].sort((a, b) => a - b).map(index => pts[index]);
       const coordsPath = sampled.map(p => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`).join('/');
       const url = `https://www.google.com/maps/dir/${coordsPath}/data=!4m2!4m1!3e2`;
       window.open(url, '_blank');
@@ -946,11 +1190,13 @@
 
     async function initApp() {
       updateSyncBadge();
+      restoreActiveRecording();
       await flushOfflineQueue();
       await loadRoutesForSelect();
     }
 
     window.addEventListener('online', flushOfflineQueue);
+    window.addEventListener('focus', flushOfflineQueue);
     initApp();
   </script>
 </body>

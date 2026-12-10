@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from xml.sax.saxutils import escape
 
 DB_PATH = os.getenv("DB_PATH", "/app/data/routes.db")
 
@@ -39,7 +40,7 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     dp = math.radians(lat2 - lat1)
     dl = math.radians(lon2 - lon1)
     a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
-    return r * 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
+    return r * 2.0 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
 
 
 def init_db():
@@ -75,12 +76,18 @@ def init_db():
                 speed_ms REAL,
                 label TEXT,
                 recorded_at TEXT NOT NULL,
+                segment_id INTEGER,
                 FOREIGN KEY (route_id) REFERENCES routes(id) ON DELETE CASCADE
             );
 
             CREATE INDEX IF NOT EXISTS idx_route_points_route_seq ON route_points(route_id, seq);
             """
         )
+        # Run the check and ALTER under the same write lock.
+        conn.execute("BEGIN IMMEDIATE")
+        columns = conn.execute("PRAGMA table_info(route_points)").fetchall()
+        if not any(column["name"] == "segment_id" for column in columns):
+            conn.execute("ALTER TABLE route_points ADD COLUMN segment_id INTEGER")
     conn.close()
 
 
@@ -113,6 +120,7 @@ class PointItem(BaseModel):
     speed_ms: Optional[float] = None
     label: Optional[str] = None
     recorded_at: Optional[str] = None
+    segment_id: Optional[int] = None
 
 
 class PointsBatch(BaseModel):
@@ -121,28 +129,69 @@ class PointsBatch(BaseModel):
     distance_m: Optional[float] = None
 
 
-def recalculate_route_metrics(conn: sqlite3.Connection, route_id: int, duration_override: Optional[int] = None):
-    pts = conn.execute(
-        "SELECT lat, lon, recorded_at FROM route_points WHERE route_id = ? ORDER BY seq ASC, id ASC",
+def route_points(conn, route_id):
+    return conn.execute(
+        """SELECT * FROM route_points WHERE route_id = ?
+           ORDER BY seq ASC, COALESCE(julianday(recorded_at), 0) ASC, id ASC""",
         (route_id,),
     ).fetchall()
+
+
+def point_distance(previous, current):
+    return haversine_m(previous["lat"], previous["lon"], current["lat"], current["lon"])
+
+
+def has_track_break(previous, current):
+    return (
+        previous["segment_id"] != current["segment_id"]
+        or current["seq"] > previous["seq"] + 1
+    )
+
+
+def has_legacy_gap(previous, current):
+    if previous["segment_id"] is not None or current["segment_id"] is not None:
+        return False
+    try:
+        start = datetime.fromisoformat(previous["recorded_at"].replace("Z", "+00:00"))
+        end = datetime.fromisoformat(current["recorded_at"].replace("Z", "+00:00"))
+        return (end - start).total_seconds() >= 60 and point_distance(previous, current) >= 30
+    except (ValueError, TypeError):
+        return False
+
+
+def points_for_display(points):
+    previous = None
+    for point in points:
+        data = dict(point)
+        data["break_before"] = previous is not None and (
+            has_track_break(previous, point) or has_legacy_gap(previous, point)
+        )
+        yield data
+        previous = point
+
+
+def recalculate_route_metrics(conn: sqlite3.Connection, route_id: int, duration_override: Optional[int] = None):
+    pts = route_points(conn, route_id)
     total_dist = 0.0
-    for i in range(1, len(pts)):
-        d = haversine_m(pts[i - 1]["lat"], pts[i - 1]["lon"], pts[i]["lat"], pts[i]["lon"])
-        if d >= 2.0:
-            total_dist += d
+    for previous, point in zip(pts, pts[1:]):
+        if has_track_break(previous, point):
+            continue
+        distance = point_distance(previous, point)
+        if distance >= 2.0:
+            total_dist += distance
 
     rnd = conn.execute("SELECT duration_sec FROM routes WHERE id = ?", (route_id,)).fetchone()
-    dur = duration_override if duration_override is not None else (rnd["duration_sec"] if rnd else 0)
+    dur = max(0, duration_override if duration_override is not None else rnd["duration_sec"])
+    total_dist = round(total_dist, 1)
     avg_kmh = round((total_dist / 1000.0) / (dur / 3600.0), 2) if dur > 0 else 0.0
 
     conn.execute(
         "UPDATE routes SET distance_m = ?, duration_sec = ?, avg_speed_kmh = ? WHERE id = ?",
-        (round(total_dist, 1), max(0, int(dur)), avg_kmh, route_id),
+        (total_dist, dur, avg_kmh, route_id),
     )
 
 
-PWA_VERSION = "v8"
+PWA_VERSION = "v10"
 
 
 @app.get("/api/health")
@@ -205,25 +254,13 @@ def get_route_detail(route_id: int):
         conn.close()
         raise HTTPException(status_code=404, detail="Ruta no encontrada")
 
-    pts = conn.execute(
-        "SELECT * FROM route_points WHERE route_id = ? ORDER BY seq ASC, id ASC",
-        (route_id,),
-    ).fetchall()
-
+    pts = list(points_for_display(route_points(conn, route_id)))
     parent_points = []
     if rnd["parent_route_id"]:
-        p_rows = conn.execute(
-            "SELECT seq, lat, lon, label FROM route_points WHERE route_id = ? ORDER BY seq ASC, id ASC",
-            (rnd["parent_route_id"],),
-        ).fetchall()
-        parent_points = [dict(p) for p in p_rows]
+        parent_points = list(points_for_display(route_points(conn, rnd["parent_route_id"])))
 
     conn.close()
-    return {
-        "route": dict(rnd),
-        "points": [dict(p) for p in pts],
-        "parent_points": parent_points,
-    }
+    return {"route": dict(rnd), "points": pts, "parent_points": parent_points}
 
 
 @app.patch("/api/routes/{route_id}")
@@ -257,6 +294,7 @@ def update_route(route_id: int, payload: RouteUpdate):
 @app.post("/api/routes/{route_id}/points")
 def add_points_batch(route_id: int, payload: PointsBatch):
     conn = get_db()
+    conn.execute("BEGIN IMMEDIATE")
     rnd = conn.execute("SELECT * FROM routes WHERE id = ?", (route_id,)).fetchone()
     if not rnd:
         conn.close()
@@ -268,8 +306,8 @@ def add_points_batch(route_id: int, payload: PointsBatch):
             conn.execute(
                 """
                 INSERT OR IGNORE INTO route_points
-                (client_uuid, route_id, seq, lat, lon, altitude_m, accuracy_m, speed_ms, label, recorded_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (client_uuid, route_id, seq, lat, lon, altitude_m, accuracy_m, speed_ms, label, recorded_at, segment_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     pt.client_uuid,
@@ -282,9 +320,16 @@ def add_points_batch(route_id: int, payload: PointsBatch):
                     pt.speed_ms,
                     pt.label,
                     pt.recorded_at or now,
+                    pt.segment_id,
                 ),
             )
-        recalculate_route_metrics(conn, route_id, payload.duration_sec)
+        current = conn.execute(
+            "SELECT status, duration_sec FROM routes WHERE id = ?", (route_id,)
+        ).fetchone()
+        duration = current["duration_sec"]
+        if current["status"] != "completed" and payload.duration_sec is not None:
+            duration = max(duration, payload.duration_sec)
+        recalculate_route_metrics(conn, route_id, duration)
 
     row = conn.execute("SELECT * FROM routes WHERE id = ?", (route_id,)).fetchone()
     conn.close()
@@ -294,6 +339,7 @@ def add_points_batch(route_id: int, payload: PointsBatch):
 @app.post("/api/routes/{route_id}/finish")
 def finish_route(route_id: int, payload: Optional[RouteUpdate] = None):
     conn = get_db()
+    conn.execute("BEGIN IMMEDIATE")
     rnd = conn.execute("SELECT * FROM routes WHERE id = ?", (route_id,)).fetchone()
     if not rnd:
         conn.close()
@@ -301,12 +347,12 @@ def finish_route(route_id: int, payload: Optional[RouteUpdate] = None):
 
     dur = payload.duration_sec if (payload and payload.duration_sec is not None) else rnd["duration_sec"]
     new_name = payload.name.strip() if (payload and payload.name and payload.name.strip()) else rnd["name"]
-    now = utc_now_iso()
+    now = rnd["ended_at"] or utc_now_iso()
 
     with conn:
         recalculate_route_metrics(conn, route_id, dur)
         conn.execute(
-            "UPDATE routes SET name = ?, status = 'completed', ended_at = ? WHERE id = ?",
+            "UPDATE routes SET name = ?, status = 'completed', ended_at = COALESCE(ended_at, ?) WHERE id = ?",
             (new_name, now, route_id),
         )
 
@@ -331,26 +377,30 @@ def export_route_gpx(route_id: int):
     if not rnd:
         conn.close()
         raise HTTPException(status_code=404, detail="Ruta no encontrada")
-    pts = conn.execute(
-        "SELECT * FROM route_points WHERE route_id = ? ORDER BY seq ASC, id ASC",
-        (route_id,),
-    ).fetchall()
+    pts = list(points_for_display(route_points(conn, route_id)))
     conn.close()
 
-    safe_name = (rnd["name"] or f"ruta-{route_id}").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    safe_name = escape(rnd["name"] or f"ruta-{route_id}")
     wpts_xml = []
     trkpts_xml = []
+    segments_xml = []
 
     for p in pts:
+        if p["break_before"] and trkpts_xml:
+            segments_xml.append("    <trkseg>\n" + "\n".join(trkpts_xml) + "\n    </trkseg>")
+            trkpts_xml = []
         ele = f"<ele>{p['altitude_m']:.1f}</ele>" if p["altitude_m"] is not None else ""
         trkpts_xml.append(
-            f'      <trkpt lat="{p["lat"]:.7f}" lon="{p["lon"]:.7f}">{ele}<time>{p["recorded_at"]}</time></trkpt>'
+            f'      <trkpt lat="{p["lat"]:.7f}" lon="{p["lon"]:.7f}">{ele}<time>{escape(p["recorded_at"])}</time></trkpt>'
         )
         if p["label"]:
-            lbl = p["label"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            lbl = escape(p["label"])
             wpts_xml.append(
                 f'  <wpt lat="{p["lat"]:.7f}" lon="{p["lon"]:.7f}"><name>{lbl}</name></wpt>'
             )
+
+    if trkpts_xml:
+        segments_xml.append("    <trkseg>\n" + "\n".join(trkpts_xml) + "\n    </trkseg>")
 
     gpx_content = f"""<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="WalkTrackerPWA" xmlns="http://www.topografix.com/GPX/1/1">
@@ -361,9 +411,7 @@ def export_route_gpx(route_id: int):
 {chr(10).join(wpts_xml)}
   <trk>
     <name>{safe_name}</name>
-    <trkseg>
-{chr(10).join(trkpts_xml)}
-    </trkseg>
+{chr(10).join(segments_xml)}
   </trk>
 </gpx>
 """

@@ -17,11 +17,11 @@ Aplicación web progresiva (PWA) autoalojada en Docker (FastAPI + SQLite + HTML/
 1. Crea el repositorio vacío (ej. `walk-tracker-pwa`) y clónalo en tu servidor (`~/walk-tracker-pwa`).
 2. Descomprime o sincroniza este ZIP usando `sync_from_zip.sh` (o `unzip` la primera vez):
    ```bash
-   unzip ~/Downloads/walk-tracker-pwa-v8.zip -d /tmp/wt
-   rsync -av /tmp/wt/walk-tracker-pwa/ ~/walk-tracker-pwa/
+   unzip ~/Downloads/walk-tracker-pwa-v10.zip -d /tmp/wt
+   rsync -av /tmp/wt/ ~/walk-tracker-pwa/
    cd ~/walk-tracker-pwa
    chmod +x deploy.sh scripts/sync_from_zip.sh
-   git add -A && git commit -m "feat(v1): initial walk-tracker-pwa release" && git push
+   git add -A && git commit -m "fix(v10): medir y reproducir rutas por tramos" && git push
    ```
 3. Crea un túnel exclusivo en **Cloudflare Zero Trust → Networks → Tunnels** y en **Public Hostname** (ej. `tracker.vicentemartinvega.com`) apunta:
    - **Service Type:** `HTTP`
@@ -43,6 +43,16 @@ Aplicación web progresiva (PWA) autoalojada en Docker (FastAPI + SQLite + HTML/
 3. Abre la app desde el icono **WalkTracker** en tu pantalla de inicio. Al iniciar la primera caminata, concede permiso de ubicación **«Permitir al usar la app»** con **Ubicación exacta** activada.
 
 ---
+
+## Tiempo activo y reproducción
+
+El tiempo activo se acumula entre lecturas GPS válidas mientras se graba. Una pausa manual corta el tramo y deja el cronómetro fijo. Un intervalo superior a 30 segundos entre lecturas válidas también corta el tramo y se excluye del tiempo activo. Estar quieto con señal GPS sigue contando como tiempo activo.
+
+Safari deja de grabar cuando la página queda oculta. Al volver o recuperar una grabación local, la primera lectura válida empieza un tramo. Si la ruta estaba en pausa, se recupera en pausa.
+
+En el mapa, el trazado continuo es el recorrido registrado. Los puntos grises señalan una interrupción entre dos posiciones conocidas. Si están a menos de 10 m se marca también el lugar con un círculo gris. Los enlaces entre tramos aportan cero metros al total. El reproductor avanza por los puntos GPS en su orden original y salta de un tramo a otro. El GPX exporta cada tramo por separado. Google Maps genera sus propias indicaciones a partir de una muestra de los puntos.
+
+Las rutas antiguas conservan las métricas guardadas. Se señalan en el mapa y el GPX los huecos detectables por secuencia o, si no hay metadatos de tramo, por un salto de al menos 30 m tras al menos 60 segundos. Si faltan posiciones GPS, el camino intermedio de una ruta antigua sigue siendo desconocido.
 
 ## Continuar con nuevas iteraciones
 
