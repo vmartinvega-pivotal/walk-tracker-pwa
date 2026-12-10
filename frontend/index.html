@@ -5,39 +5,47 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="theme-color" content="#0f172a" />
+  <meta name="theme-color" content="#192722" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'><rect width='180' height='180' rx='36' fill='%2315803d'/><text x='90' y='122' font-size='98' text-anchor='middle' fill='white'>🥾</text></svg>" />
   <title>Walk Tracker PWA</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (window.tailwind) tailwind.config = { theme: { extend: { colors: {
+      slate: {50:'#f5f6f4',100:'#ebeeea',200:'#dce2dc',300:'#c6cec7',400:'#65736b',500:'#536159',600:'#44524b',700:'#35433c',800:'#25332c',900:'#192722',950:'#102019'},
+      emerald: {50:'#eef5ef',100:'#e0eee4',200:'#c8ddce',300:'#a8c6b3',400:'#84aa93',500:'#598b70',600:'#39755a',700:'#28634c',800:'#21543e',900:'#1d4836',950:'#163c2c'},
+      red: {50:'#fbf2f1',100:'#f7e5e2',200:'#efd1cd',600:'#ac4444',700:'#983939',800:'#843535'}
+    } } } };
+  </script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     * { -webkit-tap-highlight-color: transparent; user-select: none; }
     input, textarea, select { user-select: auto; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #0f172a; }
-    .pill-active { background-color: #0f172a !important; color: #fff !important; border-color: #0f172a !important; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f3f5f2; color: #192722; }
+    .pill-active { background-color: #192722 !important; color: #fff !important; border-color: #192722 !important; }
+    .metric-value { font-variant-numeric: tabular-nums; }
     #liveMap, #previewMap { z-index: 10; }
   </style>
 </head>
 <body class="min-h-screen pb-24">
 
   <!-- CABECERA SUPERIOR -->
-  <header class="sticky top-0 z-30 bg-white border-b-2 border-slate-200 px-3 py-2.5 shadow-sm">
+  <header class="sticky top-0 z-30 bg-white border-b-2 border-slate-200 px-3 py-2.5">
     <div class="max-w-md mx-auto flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <span class="text-xl">🥾</span>
         <div>
           <div class="flex items-center gap-1.5">
-            <span class="text-sm font-black leading-none text-slate-900">Walk Tracker</span>
-            <span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[9px] font-black text-slate-600">v10</span>
+            <span class="text-sm font-semibold leading-none text-slate-900">Walk Tracker</span>
+            <span id="headerVersion" class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[9px] font-semibold text-slate-600">v11</span>
           </div>
           <div id="headerGpsStatus" class="text-[10px] font-bold text-slate-500 mt-0.5">GPS en espera</div>
         </div>
       </div>
 
       <div class="flex items-center gap-1.5">
-        <span id="wakeLockBadge" class="hidden px-2 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-[10px] font-bold">
+        <span id="wakeLockBadge" class="hidden px-2 py-1 rounded-full bg-slate-50 border border-slate-300 text-slate-900 text-[10px] font-bold">
           ☀️ Pantalla activa
         </span>
         <button onclick="flushOfflineQueue()" id="syncBadge" class="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-800 text-[10px] font-bold">
@@ -54,31 +62,31 @@
     <section id="view-track" class="p-3.5 space-y-3.5">
 
       <!-- ESTADO INACTIVO: PREPARAR NUEVA RUTA O REPETIR UNA EXISTENTE -->
-      <div id="idleSetupCard" class="bg-white p-4 rounded-2xl border-2 border-slate-200 shadow-sm space-y-3.5">
+      <div id="idleSetupCard" class="bg-white p-4 rounded-2xl border border-slate-200 space-y-3.5">
         <div class="flex items-center justify-between">
           <div>
-            <h2 class="text-base font-black text-slate-900">Nueva Caminata</h2>
+            <h2 class="text-base font-semibold text-slate-900">Nueva Caminata</h2>
             <p class="text-[11px] text-slate-500">Graba tu recorrido GPS paso a paso o sigue una ruta guardada</p>
           </div>
           <span class="text-2xl">🧭</span>
         </div>
 
         <div>
-          <label class="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">Nombre de la ruta (opcional)</label>
+          <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Nombre de la ruta (opcional)</label>
           <input id="routeNameInput" type="text" placeholder="Ej. Paseo Bosque Metropolitano"
-            class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-300 text-sm font-bold bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-900" />
+            class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-900" />
         </div>
 
         <div>
-          <label class="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">¿Repetir / seguir una ruta guardada?</label>
+          <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-1">¿Repetir / seguir una ruta guardada?</label>
           <select id="guideRouteSelect" onchange="onGuideRouteChange()"
-            class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-300 font-bold text-xs bg-white">
+            class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold text-xs bg-white">
             <option value="">— Ruta libre (sin guía previa) —</option>
           </select>
-          <div id="guidePreviewBox" class="hidden mt-2 bg-sky-50 border border-sky-200 rounded-xl p-2.5 text-xs font-bold text-sky-900"></div>
+          <div id="guidePreviewBox" class="hidden mt-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-bold text-slate-900"></div>
         </div>
 
-        <button onclick="startRoute()" class="w-full py-4 rounded-2xl bg-emerald-700 text-white font-black text-base tracking-wide shadow-md active:scale-[0.99]">
+        <button onclick="startRoute()" class="w-full py-4 rounded-2xl bg-emerald-700 text-white font-semibold text-base tracking-wide active:scale-[0.99]">
           ▶ INICIAR CAMINATA GPS
         </button>
       </div>
@@ -89,77 +97,77 @@
         <div class="bg-slate-900 text-white px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2">
           <div class="truncate">
             <div class="flex items-center gap-1.5">
-              <span id="recStatusBadge" class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-600 text-white">Grabando</span>
+              <span id="recStatusBadge" class="text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded bg-emerald-600 text-white">Grabando</span>
               <span id="recPointsBadge" class="text-[10px] font-bold text-slate-300">0 pts GPS</span>
             </div>
-            <div id="activeRouteNameLabel" class="text-sm font-black truncate mt-0.5">Caminata</div>
+            <div id="activeRouteNameLabel" class="text-sm font-semibold truncate mt-0.5">Caminata</div>
           </div>
           <div class="text-right shrink-0">
             <div class="text-[9px] uppercase text-slate-400 font-bold">Precisión</div>
-            <div id="gpsAccuracyLabel" class="text-xs font-black text-amber-300">— m</div>
+            <div id="gpsAccuracyLabel" class="text-xs font-semibold text-amber-300">— m</div>
           </div>
         </div>
 
         <!-- MÉTRICAS PRINCIPALES: METROS Y TIEMPO -->
         <div class="grid grid-cols-2 gap-2.5">
-          <div class="bg-white p-3.5 rounded-2xl border-2 border-slate-200 text-center shadow-sm">
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Distancia</div>
-            <div id="liveDistanceMain" class="text-3xl font-black text-slate-900 mt-0.5">0 m</div>
+          <div class="bg-white p-3.5 rounded-2xl border border-slate-200 text-center">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Distancia</div>
+            <div id="liveDistanceMain" class="metric-value text-3xl font-semibold text-slate-900 mt-0.5">0 m</div>
             <div id="liveDistanceSub" class="text-[11px] font-bold text-emerald-700 mt-0.5">0.00 km</div>
           </div>
-          <div class="bg-white p-3.5 rounded-2xl border-2 border-slate-200 text-center shadow-sm">
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Tiempo activo</div>
-            <div id="liveTimerMain" class="text-3xl font-black text-slate-900 mt-0.5 font-mono">00:00</div>
+          <div class="bg-white p-3.5 rounded-2xl border border-slate-200 text-center">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Tiempo activo</div>
+            <div id="liveTimerMain" class="metric-value text-3xl font-semibold text-slate-900 mt-0.5 font-mono">00:00</div>
             <div id="livePaceSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Ritmo: — min/km</div>
           </div>
         </div>
 
         <!-- PANEL MODO GUÍA (SOLO SI REPITES UNA RUTA) -->
-        <div id="activeGuideBanner" class="hidden bg-sky-900 text-white p-3 rounded-2xl space-y-1.5 shadow-sm">
-          <div class="flex justify-between items-center text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
+        <div id="activeGuideBanner" class="hidden bg-slate-900 text-white p-3 rounded-2xl space-y-1.5">
+          <div class="flex justify-between items-center text-[10px] font-semibold uppercase tracking-wider text-slate-300">
             <span>🧭 Siguiendo ruta guardada</span>
             <span id="guideTargetDist">Objetivo: —</span>
           </div>
           <div class="grid grid-cols-2 gap-2 text-xs">
-            <div class="bg-sky-950/70 px-2.5 py-1.5 rounded-xl">
-              <span class="text-[10px] text-sky-300 block">Distancia restante</span>
-              <strong id="guideRemainingDist" class="text-sm font-black">— m</strong>
+            <div class="bg-slate-950/70 px-2.5 py-1.5 rounded-xl">
+              <span class="text-[10px] text-slate-300 block">Distancia restante</span>
+              <strong id="guideRemainingDist" class="text-sm font-semibold">— m</strong>
             </div>
-            <div class="bg-sky-950/70 px-2.5 py-1.5 rounded-xl">
-              <span class="text-[10px] text-sky-300 block">Desvío del trazado</span>
-              <strong id="guideOffTrackDist" class="text-sm font-black">— m</strong>
+            <div class="bg-slate-950/70 px-2.5 py-1.5 rounded-xl">
+              <span class="text-[10px] text-slate-300 block">Desvío del trazado</span>
+              <strong id="guideOffTrackDist" class="text-sm font-semibold">— m</strong>
             </div>
           </div>
         </div>
 
         <!-- MAPA EN VIVO -->
-        <div class="bg-white p-2 rounded-2xl border-2 border-slate-200 shadow-sm">
+        <div class="bg-white p-2 rounded-2xl border border-slate-200">
           <div id="liveMap" class="w-full h-56 rounded-xl bg-slate-100"></div>
           <p id="liveGapLegend" class="hidden px-1 pt-1 text-[10px] text-slate-600">Puntos grises · Sin registro GPS continuo</p>
           <div class="flex items-center justify-between px-1 pt-2 text-[10px] font-bold text-slate-500">
             <div class="flex items-center gap-3">
               <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span> Tu recorrido</span>
-              <span id="legendGuideItem" class="hidden flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-sky-600 inline-block"></span> Ruta guía</span>
+              <span id="legendGuideItem" class="hidden flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block"></span> Ruta guía</span>
             </div>
-            <button onclick="centerLiveMap()" class="text-slate-800 font-black underline">Centrar GPS</button>
+            <button onclick="centerLiveMap()" class="text-slate-800 font-semibold underline">Centrar GPS</button>
           </div>
         </div>
 
         <!-- MARCAR WAYPOINT RÁPIDO -->
-        <div class="bg-white p-2.5 rounded-2xl border-2 border-slate-200 flex items-center gap-2">
+        <div class="bg-white p-2.5 rounded-2xl border border-slate-200 flex items-center gap-2">
           <input id="waypointInput" type="text" placeholder="Nota o punto de interés (opcional)..."
             class="flex-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 text-xs font-bold" />
-          <button onclick="addManualWaypoint()" class="px-3 py-2 rounded-xl bg-slate-900 text-white font-black text-xs shrink-0">
+          <button onclick="addManualWaypoint()" class="px-3 py-2 rounded-xl bg-slate-900 text-white font-semibold text-xs shrink-0">
             📍 Hito
           </button>
         </div>
 
         <!-- CONTROLES GRANDES ONE-HANDED -->
         <div class="grid grid-cols-2 gap-2.5">
-          <button onclick="togglePauseRoute()" id="pauseBtn" class="py-4 rounded-2xl bg-amber-500 text-slate-950 font-black text-sm shadow-md active:scale-[0.99]">
+          <button onclick="togglePauseRoute()" id="pauseBtn" class="py-4 rounded-2xl bg-slate-200 text-slate-950 font-semibold text-sm active:scale-[0.99]">
             ⏸ PAUSAR
           </button>
-          <button onclick="finishActiveRoute()" class="py-4 rounded-2xl bg-red-600 text-white font-black text-sm shadow-md active:scale-[0.99]">
+          <button onclick="finishActiveRoute()" class="py-4 rounded-2xl bg-red-600 text-white font-semibold text-sm active:scale-[0.99]">
             🏁 FINALIZAR
           </button>
         </div>
@@ -170,39 +178,39 @@
     <!-- VISTA 2: ESTADÍSTICAS -->
     <section id="view-stats" class="hidden p-3.5 space-y-3.5">
       <div class="flex items-center justify-between px-1">
-        <span class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Resumen Acumulado</span>
-        <span id="statsRoutesCountBadge" class="text-[11px] font-black px-2 py-0.5 rounded bg-slate-200 text-slate-800">0 rutas</span>
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-600">Resumen Acumulado</span>
+        <span id="statsRoutesCountBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-800">0 rutas</span>
       </div>
 
       <div class="grid grid-cols-2 gap-2.5">
-        <div class="bg-slate-900 text-white p-3.5 rounded-2xl text-center shadow-sm">
-          <div class="text-[10px] font-extrabold uppercase text-emerald-400">Distancia Total</div>
-          <div id="statTotalKm" class="text-2xl font-black mt-0.5">0.0 km</div>
+        <div class="bg-slate-900 text-white p-3.5 rounded-2xl text-center">
+          <div class="text-[10px] font-semibold uppercase text-emerald-400">Distancia Total</div>
+          <div id="statTotalKm" class="text-2xl font-semibold mt-0.5">0.0 km</div>
           <div id="statTotalMeters" class="text-[10px] font-bold text-slate-400">0 metros</div>
         </div>
-        <div class="bg-white p-3.5 rounded-2xl border-2 border-slate-200 text-center">
-          <div class="text-[10px] font-extrabold uppercase text-slate-500">Tiempo Total</div>
-          <div id="statTotalTime" class="text-2xl font-black text-slate-900 mt-0.5">0h 00m</div>
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 text-center">
+          <div class="text-[10px] font-semibold uppercase text-slate-500">Tiempo Total</div>
+          <div id="statTotalTime" class="text-2xl font-semibold text-slate-900 mt-0.5">0h 00m</div>
           <div id="statAvgSpeed" class="text-[10px] font-bold text-slate-500">Media: 0.0 km/h</div>
         </div>
       </div>
 
       <div class="grid grid-cols-2 gap-2.5">
-        <div class="bg-white p-3 rounded-2xl border-2 border-slate-200 text-center">
-          <div class="text-[10px] font-extrabold uppercase text-slate-500">Ruta Más Larga</div>
-          <div id="statLongestDist" class="text-xl font-black text-emerald-700 mt-0.5">0 m</div>
+        <div class="bg-white p-3 rounded-2xl border border-slate-200 text-center">
+          <div class="text-[10px] font-semibold uppercase text-slate-500">Ruta Más Larga</div>
+          <div id="statLongestDist" class="text-xl font-semibold text-emerald-700 mt-0.5">0 m</div>
           <div id="statLongestName" class="text-[10px] font-bold text-slate-400 truncate">—</div>
         </div>
-        <div class="bg-white p-3 rounded-2xl border-2 border-slate-200 text-center">
-          <div class="text-[10px] font-extrabold uppercase text-slate-500">Mayor Duración</div>
-          <div id="statLongestTime" class="text-xl font-black text-slate-900 mt-0.5">00:00</div>
+        <div class="bg-white p-3 rounded-2xl border border-slate-200 text-center">
+          <div class="text-[10px] font-semibold uppercase text-slate-500">Mayor Duración</div>
+          <div id="statLongestTime" class="text-xl font-semibold text-slate-900 mt-0.5">00:00</div>
           <div id="statLongestDurationSub" class="text-[10px] font-bold text-slate-400">Récord de tiempo</div>
         </div>
       </div>
 
-      <div class="bg-white rounded-2xl border-2 border-slate-200 overflow-hidden shadow-sm">
+      <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <div class="px-3.5 py-2.5 bg-slate-100 border-b border-slate-200">
-          <span class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Últimas Caminatas</span>
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-700">Últimas Caminatas</span>
         </div>
         <div id="statsRecentList" class="divide-y divide-slate-100 text-xs"></div>
       </div>
@@ -211,13 +219,26 @@
     <!-- VISTA 3: MIS RUTAS GUARDADAS -->
     <section id="view-routes" class="hidden p-3.5 space-y-3.5">
       <div class="flex items-center justify-between px-1">
-        <span class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Historial de Rutas</span>
-        <span id="routesTotalBadge" class="text-[11px] font-black px-2 py-0.5 rounded bg-slate-200 text-slate-800">0</span>
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-600">Historial de Rutas</span>
+        <span id="routesTotalBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-800">0</span>
       </div>
 
       <div id="routesList" class="space-y-2.5"></div>
     </section>
 
+    <section id="view-settings" class="hidden p-3.5">
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 space-y-2">
+        <div class="flex justify-between items-center">
+          <h2 class="text-sm font-bold">Ajustes · Versiones</h2>
+          <button onclick="refreshVersions()" class="text-xs font-bold text-emerald-700 underline">Actualizar</button>
+        </div>
+        <div class="text-xs">PWA abierta: <strong id="localVersion">—</strong></div>
+        <div class="text-xs">PWA servidor: <strong id="serverVersion">Sin verificar</strong></div>
+        <div class="text-xs">iOS de esta entrega: <strong id="companionVersion">Sin verificar</strong></div>
+        <p id="versionWarning" class="hidden text-xs font-bold text-red-700" role="status"></p>
+        <p class="text-[11px] text-slate-500">La versión instalada de iOS se comprueba en Ajustes de la app nativa.</p>
+      </div>
+    </section>
   </main>
 
   <!-- MODAL DETALLE DE RUTA + GOOGLE MAPS + GPX + REPETIR -->
@@ -225,28 +246,28 @@
     <div class="bg-white w-full max-w-md rounded-t-3xl p-4 pb-7 space-y-3 shadow-2xl border-t-2 border-slate-200 max-h-[92vh] overflow-y-auto">
       <div class="flex justify-between items-start gap-2">
         <div>
-          <span id="modalRouteDate" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Fecha</span>
-          <h3 id="modalRouteTitle" class="text-lg font-black text-slate-900 leading-tight">Ruta</h3>
+          <span id="modalRouteDate" class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Fecha</span>
+          <h3 id="modalRouteTitle" class="text-lg font-semibold text-slate-900 leading-tight">Ruta</h3>
         </div>
-        <button onclick="closeRouteModal()" class="w-8 h-8 rounded-full bg-slate-100 font-black text-slate-600 shrink-0">✕</button>
+        <button onclick="closeRouteModal()" class="w-8 h-8 rounded-full bg-slate-100 font-semibold text-slate-600 shrink-0">✕</button>
       </div>
 
       <div class="grid grid-cols-3 gap-2 text-center">
         <div class="bg-slate-50 p-2 rounded-xl border border-slate-200">
-          <div class="text-[9px] font-extrabold uppercase text-slate-500">Metros</div>
-          <div id="modalRouteDist" class="text-base font-black text-slate-900">0 m</div>
+          <div class="text-[9px] font-semibold uppercase text-slate-500">Metros</div>
+          <div id="modalRouteDist" class="text-base font-semibold text-slate-900">0 m</div>
         </div>
         <div class="bg-slate-50 p-2 rounded-xl border border-slate-200">
-          <div class="text-[9px] font-extrabold uppercase text-slate-500">Tiempo</div>
-          <div id="modalRouteTime" class="text-base font-black text-slate-900">00:00</div>
+          <div class="text-[9px] font-semibold uppercase text-slate-500">Tiempo</div>
+          <div id="modalRouteTime" class="text-base font-semibold text-slate-900">00:00</div>
         </div>
         <div class="bg-slate-50 p-2 rounded-xl border border-slate-200">
-          <div class="text-[9px] font-extrabold uppercase text-slate-500">Velocidad</div>
-          <div id="modalRouteSpeed" class="text-base font-black text-emerald-700">0 km/h</div>
+          <div class="text-[9px] font-semibold uppercase text-slate-500">Velocidad</div>
+          <div id="modalRouteSpeed" class="text-base font-semibold text-emerald-700">0 km/h</div>
         </div>
       </div>
 
-      <div class="bg-white p-1.5 rounded-2xl border-2 border-slate-200">
+      <div class="bg-white p-1.5 rounded-2xl border border-slate-200">
         <div id="previewMap" class="w-full h-56 rounded-xl bg-slate-100"></div>
         <div id="previewReplay" class="hidden flex items-center gap-2 text-xs">
           <button id="previewPlay" type="button" class="rounded-lg bg-slate-100 px-3 py-2 font-bold" onclick="toggleReplay()">Reproducir</button>
@@ -257,16 +278,16 @@
 
       <!-- ACCIONES: REPETIR RUTA + VER EN GOOGLE MAPS + DESCARGAR GPX -->
       <div class="space-y-2">
-        <button onclick="repeatSelectedRoute()" class="w-full py-3.5 rounded-2xl bg-emerald-700 text-white font-black text-sm shadow-md active:scale-[0.99]">
+        <button onclick="repeatSelectedRoute()" class="w-full py-3.5 rounded-2xl bg-emerald-700 text-white font-semibold text-sm active:scale-[0.99]">
           🧭 Repetir / Seguir esta Ruta Hoy
         </button>
 
         <div class="grid grid-cols-2 gap-2">
-          <button onclick="openInGoogleMaps()" class="py-3 rounded-xl bg-slate-900 text-white font-black text-xs flex items-center justify-center gap-1.5">
+          <button onclick="openInGoogleMaps()" class="py-3 rounded-xl bg-slate-900 text-white font-semibold text-xs flex items-center justify-center gap-1.5">
             <span>🗺️</span>
             <span>Ver en Google Maps</span>
           </button>
-          <a id="downloadGpxLink" href="#" download class="py-3 rounded-xl bg-slate-100 border-2 border-slate-300 text-slate-900 font-black text-xs flex items-center justify-center gap-1.5">
+          <a id="downloadGpxLink" href="#" download class="py-3 rounded-xl bg-slate-100 border border-slate-300 text-slate-900 font-semibold text-xs flex items-center justify-center gap-1.5">
             <span>📥</span>
             <span>Descargar GPX</span>
           </a>
@@ -277,8 +298,8 @@
 
   <!-- BARRA DE NAVEGACIÓN INFERIOR -->
   <nav class="fixed bottom-0 inset-x-0 bg-white border-t-2 border-slate-200 z-30">
-    <div class="max-w-md mx-auto grid grid-cols-3">
-      <button onclick="switchTab('track')" id="tab-track" class="py-2.5 flex flex-col items-center text-slate-900 font-black border-t-4 border-slate-900">
+    <div class="max-w-md mx-auto grid grid-cols-4">
+      <button onclick="switchTab('track')" id="tab-track" class="py-2.5 flex flex-col items-center text-slate-900 font-semibold border-t-4 border-slate-900">
         <span class="text-base">🥾</span>
         <span class="text-[11px]">En Ruta</span>
       </button>
@@ -289,6 +310,10 @@
       <button onclick="switchTab('routes')" id="tab-routes" class="py-2.5 flex flex-col items-center text-slate-400 font-bold border-t-4 border-transparent">
         <span class="text-base">🗺️</span>
         <span class="text-[11px]">Mis Rutas</span>
+      </button>
+      <button onclick="switchTab('settings')" id="tab-settings" class="py-2.5 flex flex-col items-center text-slate-400 font-semibold border-t-4 border-transparent">
+        <span class="text-base" aria-hidden="true">⚙</span>
+        <span class="text-[11px]">Ajustes</span>
       </button>
     </div>
   </nav>
@@ -347,8 +372,8 @@
 
     const maxFixGapMs = 30000;
     const recordingKey = 'walk_active_recording_v10';
-    const trackStyle = { color: '#15803d', weight: 5, smoothFactor: 0 };
-    const gapStyle = { color: '#64748b', weight: 4, dashArray: '1, 8', lineCap: 'round', smoothFactor: 0 };
+    const trackStyle = { color: '#28634c', weight: 5, smoothFactor: 0 };
+    const gapStyle = { color: '#65736b', weight: 4, dashArray: '1, 8', lineCap: 'round', smoothFactor: 0 };
 
     function trackGeometry(points) {
       const segments = [];
@@ -372,7 +397,7 @@
       stops.clearLayers();
       for (const [from, to] of gaps) {
         if (haversineMeters(...from, ...to) < 10) {
-          L.circleMarker(to, { radius: 5, color: '#64748b', fillColor: '#ffffff', fillOpacity: 1 })
+          L.circleMarker(to, { radius: 5, color: '#65736b', fillColor: '#ffffff', fillOpacity: 1 })
             .bindPopup('Interrupción del registro').addTo(stops);
         }
       }
@@ -481,8 +506,8 @@
       const dot = document.getElementById('syncDot');
       const text = document.getElementById('syncText');
       if (q.length > 0) {
-        badge.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-800 text-[10px] font-bold';
-        dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+        badge.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-slate-50 border border-slate-300 text-slate-700 text-[10px] font-bold';
+        dot.className = 'w-2 h-2 rounded-full bg-slate-200 animate-pulse';
         text.textContent = `Cola (${q.length})`;
       } else {
         badge.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-800 text-[10px] font-bold';
@@ -573,7 +598,7 @@
         attribution: '© OSM'
       }).addTo(state.liveMap);
 
-      state.guidePolyline = L.polyline([], { color: '#0284c7', weight: 5, opacity: 0.75, dashArray: '8, 6', smoothFactor: 0 }).addTo(state.liveMap);
+      state.guidePolyline = L.polyline([], { color: '#536159', weight: 5, opacity: 0.75, dashArray: '8, 6', smoothFactor: 0 }).addTo(state.liveMap);
       state.livePolyline = L.polyline([], trackStyle).addTo(state.liveMap);
       state.liveGap = L.polyline([], gapStyle).addTo(state.liveMap);
       state.guideGap = L.polyline([], gapStyle).addTo(state.liveMap);
@@ -777,7 +802,7 @@
             radius: 7,
             color: '#ffffff',
             weight: 2,
-            fillColor: '#15803d',
+            fillColor: '#28634c',
             fillOpacity: 1
           }).addTo(state.liveMap);
         } else {
@@ -879,11 +904,11 @@
       btn.textContent = paused ? '▶ REANUDAR' : '⏸ PAUSAR';
       btn.classList.toggle('bg-emerald-700', paused);
       btn.classList.toggle('text-white', paused);
-      btn.classList.toggle('bg-amber-500', !paused);
+      btn.classList.toggle('bg-slate-200', !paused);
       btn.classList.toggle('text-slate-950', !paused);
       badge.textContent = paused ? 'En pausa' : 'Grabando';
-      badge.className = 'text-[9px] font-black uppercase px-1.5 py-0.5 rounded ' +
-        (paused ? 'bg-amber-500 text-slate-950' : 'bg-emerald-600 text-white');
+      badge.className = 'text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded ' +
+        (paused ? 'bg-slate-200 text-slate-950' : 'bg-emerald-600 text-white');
     }
 
     function togglePauseRoute() {
@@ -956,11 +981,11 @@
           list.innerHTML = data.recent_routes.map(r => `
             <div onclick="openRouteDetailModal(${r.id})" class="px-3.5 py-2.5 flex items-center justify-between active:bg-slate-50 cursor-pointer">
               <div class="truncate pr-2">
-                <div class="font-black text-slate-900 truncate">${r.name}</div>
+                <div class="font-semibold text-slate-900 truncate">${r.name}</div>
                 <div class="text-[10px] text-slate-400">${r.started_at.slice(0, 10)} · ${r.avg_speed_kmh} km/h</div>
               </div>
               <div class="text-right shrink-0">
-                <div class="font-black text-emerald-700">${formatDistance(r.distance_m)}</div>
+                <div class="font-semibold text-emerald-700">${formatDistance(r.distance_m)}</div>
                 <div class="text-[10px] font-bold text-slate-500">${formatDuration(r.duration_sec)}</div>
               </div>
             </div>
@@ -977,17 +1002,17 @@
         document.getElementById('routesTotalBadge').textContent = `${state.routes.length}`;
 
         if (state.routes.length === 0) {
-          list.innerHTML = `<div class="bg-white p-5 rounded-2xl border-2 border-slate-200 text-center text-xs text-slate-400 font-semibold">No tienes rutas guardadas todavía.</div>`;
+          list.innerHTML = `<div class="bg-white p-5 rounded-2xl border border-slate-200 text-center text-xs text-slate-400 font-semibold">No tienes rutas guardadas todavía.</div>`;
           return;
         }
 
         list.innerHTML = state.routes.map(r => `
-          <div class="bg-white p-3.5 rounded-2xl border-2 border-slate-200 shadow-sm space-y-2.5">
+          <div class="bg-white p-3.5 rounded-2xl border border-slate-200 space-y-2.5">
             <div class="flex justify-between items-start gap-2">
               <div onclick="openRouteDetailModal(${r.id})" class="flex-1 cursor-pointer">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="font-black text-sm text-slate-900">${r.name}</span>
-                  <span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded ${r.status === 'completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                  <span class="font-semibold text-sm text-slate-900">${r.name}</span>
+                  <span class="text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded ${r.status === 'completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-slate-700'}">
                     ${r.status === 'completed' ? 'Completada' : 'En curso'}
                   </span>
                 </div>
@@ -995,16 +1020,16 @@
                   ${r.started_at.slice(0, 10)} · <strong>${formatDistance(r.distance_m)}</strong> · <strong>${formatDuration(r.duration_sec)}</strong> (${r.avg_speed_kmh} km/h)
                 </div>
               </div>
-              <button onclick="deleteRouteItem(${r.id}, '${r.name.replace(/'/g, "\'")}')" class="px-2 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200 font-black text-xs">
+              <button onclick="deleteRouteItem(${r.id}, '${r.name.replace(/'/g, "\'")}')" class="px-2 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200 font-semibold text-xs">
                 ✕
               </button>
             </div>
 
             <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
-              <button onclick="openRouteDetailModal(${r.id})" class="py-2 rounded-xl bg-slate-900 text-white font-black text-xs">
+              <button onclick="openRouteDetailModal(${r.id})" class="py-2 rounded-xl bg-slate-900 text-white font-semibold text-xs">
                 🗺️ Mapa y Google Maps
               </button>
-              <button onclick="quickRepeatRoute(${r.id})" class="py-2 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 font-black text-xs">
+              <button onclick="quickRepeatRoute(${r.id})" class="py-2 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 font-semibold text-xs">
                 🧭 Repetir Ruta
               </button>
             </div>
@@ -1067,10 +1092,10 @@
           document.getElementById('previewGapLegend').classList.add('hidden');
           if (data.points.length > 0) {
             const latlngs = data.points.map(p => [p.lat, p.lon]);
-            state.previewReference = L.polyline([], { ...trackStyle, color: '#94a3b8', opacity: 0.5 }).addTo(state.previewMap);
+            state.previewReference = L.polyline([], { ...trackStyle, color: '#a8b1aa', opacity: 0.5 }).addTo(state.previewMap);
             state.previewTrack = L.polyline([], trackStyle).addTo(state.previewMap);
             state.previewGap = L.polyline([], gapStyle).addTo(state.previewMap);
-            state.replayMarker = L.circleMarker(latlngs[0], { radius: 7, color: '#0284c7', fillOpacity: 1 });
+            state.replayMarker = L.circleMarker(latlngs[0], { radius: 7, color: '#536159', fillOpacity: 1 });
             const geometry = trackGeometry(data.points);
             state.previewReference.setLatLngs(geometry.segments);
             state.previewStops = L.layerGroup().addTo(state.previewMap);
@@ -1078,8 +1103,8 @@
             document.getElementById('previewGapLegend').classList.toggle('hidden', !geometry.gaps.length);
             document.getElementById('previewProgress').max = data.points.length - 1;
             renderReplay();
-            L.circleMarker(latlngs[0], { radius: 6, color: '#fff', fillColor: '#16a34a', fillOpacity: 1 }).addTo(state.previewMap).bindPopup('Inicio');
-            L.circleMarker(latlngs[latlngs.length - 1], { radius: 6, color: '#fff', fillColor: '#dc2626', fillOpacity: 1 }).addTo(state.previewMap).bindPopup('Fin');
+            L.circleMarker(latlngs[0], { radius: 6, color: '#fff', fillColor: '#39755a', fillOpacity: 1 }).addTo(state.previewMap).bindPopup('Inicio');
+            L.circleMarker(latlngs[latlngs.length - 1], { radius: 6, color: '#fff', fillColor: '#a63e3e', fillOpacity: 1 }).addTo(state.previewMap).bindPopup('Fin');
 
             data.points.filter(p => p.label).forEach(wp => {
               L.marker([wp.lat, wp.lon]).addTo(state.previewMap).bindPopup(wp.label);
@@ -1175,17 +1200,43 @@
     }
 
     function switchTab(tab) {
-      ['track', 'stats', 'routes'].forEach(t => {
+      ['track', 'stats', 'routes', 'settings'].forEach(t => {
         document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
         const btn = document.getElementById(`tab-${t}`);
         if (t === tab) {
-          btn.className = 'py-2.5 flex flex-col items-center text-slate-900 font-black border-t-4 border-slate-900';
+          btn.className = 'py-2.5 flex flex-col items-center text-slate-900 font-semibold border-t-4 border-slate-900';
         } else {
           btn.className = 'py-2.5 flex flex-col items-center text-slate-400 font-bold border-t-4 border-transparent';
         }
       });
       if (tab === 'stats') renderStats();
       if (tab === 'routes') renderRoutesList();
+      if (tab === 'settings') refreshVersions();
+    }
+
+    async function refreshVersions() {
+      const clientVersion = document.getElementById('headerVersion').textContent.trim();
+      const server = document.getElementById('serverVersion');
+      const companion = document.getElementById('companionVersion');
+      const warning = document.getElementById('versionWarning');
+      document.getElementById('localVersion').textContent = clientVersion;
+      server.textContent = 'Sin verificar';
+      companion.textContent = 'Sin verificar';
+      warning.classList.add('hidden');
+      try {
+        const response = await fetch('/api/health', { cache: 'no-store' });
+        if (!response.ok) return;
+        const health = await response.json();
+        if (health.status !== 'ok') return;
+        server.textContent = health.version || 'No informada';
+        companion.textContent = health.ios_release || 'No informada';
+        if (health.version && health.version !== clientVersion) {
+          warning.textContent = 'Versiones distintas: web ' + clientVersion + ' / servidor ' + health.version + '. Comprueba despliegue o caché.';
+          warning.classList.remove('hidden');
+        }
+      } catch {
+        // Keep both remote values unverified when this request fails.
+      }
     }
 
     async function initApp() {

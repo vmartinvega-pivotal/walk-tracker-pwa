@@ -191,12 +191,13 @@ def recalculate_route_metrics(conn: sqlite3.Connection, route_id: int, duration_
     )
 
 
-PWA_VERSION = "v10"
+PWA_VERSION = "v11"
+IOS_RELEASE = "v11"
 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": PWA_VERSION}
+    return {"status": "ok", "version": PWA_VERSION, "ios_release": IOS_RELEASE}
 
 
 @app.get("/api/routes")

@@ -17,11 +17,11 @@ Aplicación web progresiva (PWA) autoalojada en Docker (FastAPI + SQLite + HTML/
 1. Crea el repositorio vacío (ej. `walk-tracker-pwa`) y clónalo en tu servidor (`~/walk-tracker-pwa`).
 2. Descomprime o sincroniza este ZIP usando `sync_from_zip.sh` (o `unzip` la primera vez):
    ```bash
-   unzip ~/Downloads/walk-tracker-pwa-v10.zip -d /tmp/wt
+   unzip ~/Downloads/walk-tracker-pwa-v11.zip -d /tmp/wt
    rsync -av /tmp/wt/ ~/walk-tracker-pwa/
    cd ~/walk-tracker-pwa
    chmod +x deploy.sh scripts/sync_from_zip.sh
-   git add -A && git commit -m "fix(v10): medir y reproducir rutas por tramos" && git push
+   git add -A && git commit -m "feat(v11): unificar diseño y versiones con Golf Caddy" && git push
    ```
 3. Crea un túnel exclusivo en **Cloudflare Zero Trust → Networks → Tunnels** y en **Public Hostname** (ej. `tracker.vicentemartinvega.com`) apunta:
    - **Service Type:** `HTTP`
@@ -57,3 +57,7 @@ Las rutas antiguas conservan las métricas guardadas. Se señalan en el mapa y e
 ## Continuar con nuevas iteraciones
 
 El prompt maestro autocontenido para abrir futuras iteraciones con el ZIP está guardado en `docs/NEXT_ITERATION_PROMPT.md`.
+
+## Ajustes y versiones
+
+**Ajustes** muestra la versión web abierta, la desplegada en el servidor y la versión de iOS publicada con la entrega. La versión instalada en el iPhone aparece en los Ajustes de WalkTracker iOS.

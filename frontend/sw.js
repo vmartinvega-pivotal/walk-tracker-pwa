@@ -1,4 +1,4 @@
-const CACHE_NAME = 'walk-tracker-shell-v10';
+const CACHE_NAME = 'walk-tracker-shell-v11';
 const SHELL_ASSETS = ['/', '/manifest.json'];
 
 self.addEventListener('install', (event) => {
